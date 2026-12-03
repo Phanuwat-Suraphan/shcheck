@@ -215,9 +215,9 @@
 
 ลิงก์ `/exec` ของ Apps Script แสดงหน้าระบบใน **เฟรมของ Google** (มีแถบเทา “แอปพลิเคชันนี้สร้างโดยผู้ใช้ Google Apps Script”) ซึ่ง **iPhone/iPad ล้างการจำการเข้าสู่ระบบทุกครั้งที่ปิด Safari** — ระบบจึงมี “หน้าเว็บของโรงเรียน” (`docs/app/`) ที่เปิดระบบเดิมเป็นเว็บปกติ: iPhone จำการเข้าสู่ระบบได้เหมือนเว็บทั่วไป, ไม่มีแถบเทาของ Google, ข้อมูลและโค้ดฝั่ง Server ยังอยู่ที่ Apps Script เหมือนเดิม
 
-1. **เปิด GitHub Pages** (เว็บฟรีของ GitHub): เปิดที่เก็บโค้ด `Phanuwat-Suraphan/shcheck` บน github.com → **Settings → Pages** → Build and deployment: Source = **Deploy from a branch** → Branch = `claude/fervent-newton-ub9kr2` · Folder = **`/docs`** → **Save** → รอ 1–2 นาที
+1. **เปิด GitHub Pages** (เว็บฟรีของ GitHub): เปิดที่เก็บโค้ด `Phanuwat-Suraphan/shcheck` บน github.com → **Settings → Pages** → Build and deployment: Source = **Deploy from a branch** → Branch = `claude/fervent-newton-ub9kr2` · Folder = **`/docs`** (เลือก `/ (root)` ก็ได้ — มีหน้าส่งต่อให้ทั้งสองแบบ) → **Save** → รอ 1–2 นาที (ดูความคืบหน้าได้ที่แท็บ Actions: “pages build and deployment”)
 2. **ใส่ลิงก์ระบบ**: ในระบบ → **แชร์ระบบ / QR Code → คัดลอกลิงก์ /exec** → บน github.com เปิดไฟล์ `docs/app/config.js` → ไอคอนดินสอ (Edit) → วางลิงก์ในบรรทัด `window.APP_API_URL = '…';` → **Commit changes**
-3. เปิด `https://phanuwat-suraphan.github.io/shcheck/app/` ต้องเห็นหน้าเข้าสู่ระบบ (ถ้าขึ้น “ยังไม่ได้ตั้งค่าลิงก์ระบบ” ให้ตรวจข้อ 2 · ถ้าเพิ่งแก้ รอ 1–2 นาที)
+3. เปิด `https://phanuwat-suraphan.github.io/shcheck/app/` (หรือ `…/shcheck/` ซึ่งส่งต่อให้) ต้องเห็นหน้าเข้าสู่ระบบ — ถ้าขึ้น 404 “File not found” แปลว่ายังสร้างเว็บไม่เสร็จหรือเลือก Branch ผิด (ถ้าขึ้น “ยังไม่ได้ตั้งค่าลิงก์ระบบ” ให้ตรวจข้อ 2 · ถ้าเพิ่งแก้ รอ 1–2 นาที)
 4. ในระบบ → **ตั้งค่าระบบ → ลิงก์หน้าเว็บของโรงเรียน** = ลิงก์จากข้อ 3 → **บันทึก** — จากนี้ QR Code/ข้อความ LINE/บัตรเข้าใช้งานใช้ลิงก์ใหม่อัตโนมัติ และเมื่อครูเปิดลิงก์ `/exec` เดิมบน iPhone ระบบจะมีปุ่ม **เปิดลิงก์ใหม่ของโรงเรียน**
 5. พิมพ์ประกาศ QR ใหม่ และส่งข้อความ LINE ใหม่ให้ครู · ครู iPhone เข้าสู่ระบบที่ลิงก์ใหม่อีกครั้งเดียว (ติ๊กจำการเข้าสู่ระบบ) จากนั้นไม่ต้องลงชื่อซ้ำ (จะเพิ่มลงหน้าจอโฮมจากลิงก์ใหม่ก็ได้ ได้ไอคอนนาฬิกาของระบบ)
 
