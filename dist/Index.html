@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.22.0
+<!-- * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.22.1
  * ชุดติดตั้งแบบง่าย: ไฟล์ Index.html
  * ไฟล์นี้สร้างอัตโนมัติจากโฟลเดอร์ src/ ด้วย tools/build-bundle.js — แก้ไขที่ src/ แล้วสร้างใหม่ -->
 <html lang="th">
@@ -2382,12 +2382,17 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
       S.token = r.token;
       session.set('wsh_token', S.token);
       toast(r.message + ' — ระบบได้ออกจากระบบบนอุปกรณ์อื่นทั้งหมดแล้ว', 'success', 5000);
-      // รหัสผ่านใหม่ทำให้การจำเครื่องเดิมใช้ไม่ได้ → จำเครื่องนี้ใหม่ (ถ้าผู้ใช้เลือกจำไว้)
+      // รหัสผ่านใหม่ทำให้การจำเครื่องเดิม (และไอคอนส่วนตัวเดิม) ใช้ไม่ได้ → จำเครื่องนี้ใหม่ (ถ้าผู้ใช้เลือกจำไว้)
+      var hadIcon = !!S.fromIcon;
+      if (forced) enterApp({ user: r.user, sessionTimeoutMin: S.timeoutMin, mustChangePassword: false });
       if (hasDevice() || (forced && local.get('wsh_remember') === '1')) {
         setDevice(null);
-        api('auth.rememberDevice', {}, { silent: true }).then(function (x) { setDevice(x.device); renderDeviceBox(); }).catch(function () { /* ใช้งานต่อได้ตามปกติ */ });
+        api('auth.rememberDevice', {}, { silent: true }).then(function (x) {
+          setDevice(x.device); renderDeviceBox();
+          // iPhone/iPad ฯลฯ: เปิดครั้งต่อไปต้องใช้ไอคอนส่วนตัว → ให้สร้าง (ใหม่) ทันที ไม่ต้องรอให้ลืมแล้วลงชื่ออีกรอบ
+          if (needsLinkDevice()) startIconFlow(hadIcon || !forced ? 'เปลี่ยนรหัสผ่านแล้ว ไอคอนเดิมใช้ไม่ได้ — สร้างไอคอนใหม่แทน แล้วลบไอคอนเดิม' : '');
+        }).catch(function () { /* ใช้งานต่อได้ตามปกติ */ });
       }
-      if (forced) enterApp({ user: r.user, sessionTimeoutMin: S.timeoutMin, mustChangePassword: false });
     }).catch(function (err) { setBtnLoading(btn, false); if (err.code !== 'AUTH') handleFormError(f, err); });
   }
 

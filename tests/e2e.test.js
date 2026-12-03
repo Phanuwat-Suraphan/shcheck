@@ -1490,6 +1490,27 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     await an2.context().close();
   });
 
+  await step('E51', 'iPhone + บัตรเข้าใช้งาน (รหัสชั่วคราว): ตั้งรหัสใหม่แล้วแสดง "เพิ่มไอคอนเข้าระบบอัตโนมัติ" ทันที · ไอคอนที่ได้เปิดในเบราว์เซอร์ใหม่ (Safari ล้างข้อมูลแล้ว) เข้าสู่ระบบเอง', async () => {
+    const RE = /[?&]d=([a-f0-9]{16}\.[a-f0-9]{64})/;
+    const ip = await newPage({ device: 'iPhone 13' });
+    await login(ip, slips[1][1], slips[1][2]);
+    await ip.waitForSelector('#view-force-password:not([hidden])');
+    await ip.fill('#fpCurrent', slips[1][2]);
+    await ip.fill('#fpNew', 'Iphone2026new'); await ip.fill('#fpConfirm', 'Iphone2026new');
+    await ip.click('#forcePwForm button[type=submit]');
+    await ip.waitForSelector('#view-app:not([hidden])');
+    await ip.locator('.modal', { hasText: 'เพิ่มไอคอนเข้าระบบอัตโนมัติ' }).waitFor();
+    const iconUrl = ip.url();
+    assert.ok(RE.test(iconUrl), iconUrl);
+    await modalAction(ip, 'เพิ่มเสร็จแล้ว');
+    await ip.context().close();
+    const again = await newPage({ device: 'iPhone 13', base: iconUrl });
+    await again.waitForSelector('#view-app:not([hidden])');
+    await again.click('.tabnav [data-tab="account"]');
+    assert.ok(/เปิดจากไอคอนส่วนตัว/.test(await again.textContent('#accDeviceText')));
+    await again.context().close();
+  });
+
   await step('E20', 'ไม่มี JavaScript error ในทุกหน้าที่ทดสอบ', async () => {
     assert.deepStrictEqual(pageErrors, []);
   });
