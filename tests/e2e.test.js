@@ -1597,7 +1597,7 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     await loginOk(d, DEFAULTS.adminUser, ADMIN_NEW_PW);
     await d.click('#toAdminBtn');
     await d.waitForSelector('#view-admin:not([hidden]) #adminNav');
-    assert.ok(/WSH-ADMIN-UI/.test(await d.evaluate(() => localStorage.getItem('wsh_admin_ui'))), 'เก็บหน้าที่ถูกต้องแทน');
+    assert.ok(/window\.Admin = \(function/.test(await d.evaluate(() => localStorage.getItem('wsh_admin_ui'))), 'เก็บหน้าที่ถูกต้องแทน');
     await d.context().close();
     // ไฟล์ Admin ในโปรเจกต์ผิด → หน้าต่างบอกวิธีแก้ ไม่รันสคริปต์ของหน้าที่ผิด
     const H = app.env.context.HtmlService, orig = H.createHtmlOutputFromFile;

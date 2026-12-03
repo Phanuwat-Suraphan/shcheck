@@ -2087,8 +2087,18 @@ test('W07', 'วางไฟล์ผิด (ไฟล์ Admin มีเนื�
     const r = expectErr(sys.api(sys.admin, 'admin.view', {}), 'BAD_INSTALL');
     assert.ok(/ไฟล์ Admin มีเนื้อหาเดียวกับไฟล์ Index/.test(r.error) && /dist\/Admin\.html/.test(r.error), r.error);
   } finally { H.createHtmlOutputFromFile = orig; }
+  // ไฟล์ที่ถูกต้อง: Google ตัดหมายเหตุ (รวมเครื่องหมาย WSH-ADMIN-UI) ทิ้ง แต่ยังเปิดได้จากโค้ด window.Admin
   const v = ok(sys.api(sys.admin, 'admin.view', {}));
-  assert.ok((v.html + v.script).includes('WSH-ADMIN-UI'));
+  assert.ok(!(v.html + v.script).includes('WSH-ADMIN-UI') && (v.html + v.script).includes('window.Admin = (function'));
+  // ไฟล์ Admin รุ่นก่อน 1.23.1 (ถูกต้องแต่ไม่มีเครื่องหมายใหม่) ต้องเปิดได้ พร้อมบอกเวอร์ชันของไฟล์
+  H.createHtmlOutputFromFile = (name) => {
+    const o = orig.call(H, name), c = o.getContent();
+    return { getContent: () => (['Admin', 'AdminDashboard'].includes(name) ? c.replace(/WSH-ADMIN-UI/g, '').replace(/— v\d+\.\d+\.\d+/, '— v1.23.0') : c) };
+  };
+  try {
+    const old = ok(sys.api(sys.admin, 'admin.view', {}));
+    assert.ok(!(old.html + old.script).includes('WSH-ADMIN-UI') && (old.html + old.script).includes('window.Admin = (function'));
+  } finally { H.createHtmlOutputFromFile = orig; }
 });
 
 test('W01', 'doGet: แสดงหน้าเว็บ, มี viewport สำหรับมือถือ, ไม่มี Spreadsheet ID/ข้อมูลลับในหน้าเว็บ', () => {

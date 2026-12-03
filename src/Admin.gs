@@ -18,7 +18,10 @@ function getAdminView_(ctx) {
     script = HtmlService.createHtmlOutputFromFile('AdminScript').getContent();
   }
   // วางไฟล์ผิด (เช่น ไฟล์ Admin มีเนื้อหาของ Index) → แจ้งวิธีแก้ แทนการส่งหน้าที่ใช้ไม่ได้ไป
-  if ((html + script).indexOf('WSH-ADMIN-UI') < 0) {
+  // ตรวจจากโค้ดของหน้าผู้ดูแล (window.Admin = (function) — Google HtmlService ตัดหมายเหตุ HTML <!-- --> ทิ้ง
+  // จึงใช้เครื่องหมาย WSH-ADMIN-UI ในหมายเหตุเป็นหลักไม่ได้ (เคยทำให้ไฟล์ที่ถูกต้องถูกปฏิเสธใน 1.23.1)
+  var all = html + script;
+  if (all.indexOf('WSH-ADMIN-UI') < 0 && all.indexOf('window.Admin = (function') < 0) {
     var asIndex = html.indexOf('bootScreen') >= 0;
     throw appError_('ไฟล์หน้าผู้ดูแลระบบในโปรเจกต์ Apps Script ไม่ถูกต้อง' + (asIndex ? ' (ไฟล์ Admin มีเนื้อหาเดียวกับไฟล์ Index)' : '') +
       ' — เจ้าของระบบ: เปิด Apps Script → ไฟล์ Admin → ลบเนื้อหาเดิมทั้งหมด → วางเนื้อหาไฟล์ dist/Admin.html (บรรทัดที่ 2 ต้องเขียนว่า “ไฟล์ Admin.html (หน้าผู้บริหาร/ผู้ดูแลระบบ)”) → บันทึก → Deploy เวอร์ชันใหม่', 'BAD_INSTALL');

@@ -403,6 +403,11 @@ function createGasEnv(opts = {}) {
 
   /* ------------------------------ HtmlService ------------------------------ */
   function readHtml(name) { return fs.readFileSync(path.join(srcDir, name + '.html'), 'utf8'); }
+  /** Google HtmlService ตัดหมายเหตุ HTML <!-- --> ออก (ไม่แตะเนื้อหาใน <script>/<style>) — จำลองไว้ไม่ให้โค้ดพึ่งหมายเหตุ */
+  function stripHtmlComments(src) {
+    return src.split(/(<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>)/i)
+      .map((part, i) => (i % 2 ? part : part.replace(/<!--[\s\S]*?-->/g, ''))).join('');
+  }
   class HtmlOutput {
     constructor(content) { this.content = content; this.meta = {}; this.title = ''; this.xframe = null; }
     getContent() { return this.content; }
@@ -432,7 +437,7 @@ function createGasEnv(opts = {}) {
   const HtmlService = {
     XFrameOptionsMode: { DEFAULT: 'DEFAULT', ALLOWALL: 'ALLOWALL' },
     SandboxMode: { IFRAME: 'IFRAME' },
-    createHtmlOutputFromFile(name) { return new HtmlOutput(readHtml(name)); },
+    createHtmlOutputFromFile(name) { return new HtmlOutput(stripHtmlComments(readHtml(name))); },
     createHtmlOutput(c) { return new HtmlOutput(c || ''); },
     createTemplateFromFile(name) {
       const src = readHtml(name);

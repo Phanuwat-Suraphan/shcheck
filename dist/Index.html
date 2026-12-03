@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.23.1
+<!-- * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.23.2
  * ชุดติดตั้งแบบง่าย: ไฟล์ Index.html
  * ไฟล์นี้สร้างอัตโนมัติจากโฟลเดอร์ src/ ด้วย tools/build-bundle.js — แก้ไขที่ src/ แล้วสร้างใหม่ -->
 <html lang="th">
@@ -3394,8 +3394,9 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
     sec = typeof sec === 'string' ? sec : null;
     if (S.adminLoaded && window.Admin) { showView('admin'); if (sec) window.Admin.go(sec); else window.Admin.show(); return; }
     var ver = (S.cfg && S.cfg.version) || '', cached = null;
-    var mark = 'WSH-ADMIN' + '-UI'; // สร้างจากสองส่วน ไม่ให้ไฟล์ Index (ซึ่งมีโค้ดนี้) ถูกนับเป็นหน้าผู้ดูแล
-    var isAdminUi = function (v) { return !!v && String(v.html || '').concat(v.script || '').indexOf(mark) >= 0; };
+    // ตรวจจากโค้ดของหน้าผู้ดูแล (หมายเหตุ HTML ถูก Google ตัดทิ้ง) · สร้างข้อความจากสองส่วน ไม่ให้ไฟล์ Index (ซึ่งมีโค้ดนี้) ถูกนับเป็นหน้าผู้ดูแล
+    var marks = ['WSH-ADMIN' + '-UI', 'window.Admin = ' + '(function'];
+    var isAdminUi = function (v) { var t = v ? String(v.html || '').concat(v.script || '') : ''; return marks.some(function (m) { return t.indexOf(m) >= 0; }); };
     try { cached = JSON.parse(local.get('wsh_admin_ui') || 'null'); } catch (e) { cached = null; }
     if (cached && !isAdminUi(cached)) { local.del('wsh_admin_ui'); cached = null; } // ที่เก็บไว้ไม่ใช่หน้าผู้ดูแล (เช่น เคยวางไฟล์ผิด) → โหลดใหม่
     var load = cached && cached.v === ver && cached.html
