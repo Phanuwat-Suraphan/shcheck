@@ -6,4 +6,4 @@
  * ตัวอย่าง:
  *   window.APP_API_URL = 'https://script.google.com/macros/s/AKfycbxxxxxxxxxxxxxxxx/exec';
  */
-window.APP_API_URL = '';
+window.APP_API_URL = 'https://script.google.com/macros/s/AKfycbxU9PDfafCTC5KMm-jmy-jlC-p3S0u62el1aBYrBPJs7JtRwFHmk-lMsoTiWPBVnRcB/exec';
