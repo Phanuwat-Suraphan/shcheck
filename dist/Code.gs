@@ -1,5 +1,5 @@
 /*
- * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.23.0
+ * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.23.1
  * ชุดติดตั้งแบบง่าย: ไฟล์ Code.gs (โค้ดฝั่ง Server ทั้งหมด)
  * ไฟล์นี้สร้างอัตโนมัติจากโฟลเดอร์ src/ ด้วย tools/build-bundle.js — แก้ไขที่ src/ แล้วสร้างใหม่
  */
@@ -36,7 +36,7 @@ var APP = {
   SCHOOL_FULL: 'โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่',
   NAME_EN: 'Wat Sao Hin School Attendance System',
   SLOGAN: 'ระบบลงเวลาอัจฉริยะ สะดวก โปร่งใส ตรวจสอบได้',
-  VERSION: '1.23.0',
+  VERSION: '1.23.1',
   TZ: 'Asia/Bangkok'
 };
 
@@ -4098,6 +4098,12 @@ function getAdminView_(ctx) {
   } catch (e) {
     html = HtmlService.createHtmlOutputFromFile('AdminDashboard').getContent();
     script = HtmlService.createHtmlOutputFromFile('AdminScript').getContent();
+  }
+  // วางไฟล์ผิด (เช่น ไฟล์ Admin มีเนื้อหาของ Index) → แจ้งวิธีแก้ แทนการส่งหน้าที่ใช้ไม่ได้ไป
+  if ((html + script).indexOf('WSH-ADMIN-UI') < 0) {
+    var asIndex = html.indexOf('bootScreen') >= 0;
+    throw appError_('ไฟล์หน้าผู้ดูแลระบบในโปรเจกต์ Apps Script ไม่ถูกต้อง' + (asIndex ? ' (ไฟล์ Admin มีเนื้อหาเดียวกับไฟล์ Index)' : '') +
+      ' — เจ้าของระบบ: เปิด Apps Script → ไฟล์ Admin → ลบเนื้อหาเดิมทั้งหมด → วางเนื้อหาไฟล์ dist/Admin.html (บรรทัดที่ 2 ต้องเขียนว่า “ไฟล์ Admin.html (หน้าผู้บริหาร/ผู้ดูแลระบบ)”) → บันทึก → Deploy เวอร์ชันใหม่', 'BAD_INSTALL');
   }
   return {
     html: html,

@@ -42,7 +42,7 @@ async function newPage(o = {}) {
   await ctx.addInitScript(() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; });
   // หน้าต้อนรับครั้งแรกแสดงครั้งเดียวต่อเครื่อง — ปิดไว้ในการทดสอบอื่น (ทดสอบแยกด้วย o.welcome)
   await ctx.addInitScript((skip) => { if (skip) { try { localStorage.setItem('wsh_welcome_v1', '1'); } catch (e) { /* ignore */ } } }, !o.welcome);
-  if (o.init) await ctx.addInitScript(o.init);
+  if (o.init) await ctx.addInitScript(o.init, o.initArg);
   if (o.routes) await o.routes(ctx);
   const page = await ctx.newPage();
   page.setDefaultTimeout(+(process.env.PW_TIMEOUT || 15000)); // เครื่องทดสอบช้าเป็นบางช่วง → เผื่อเวลา
@@ -1587,6 +1587,31 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     await d2.click('#setForm button[type=submit]');
     await toast(d2, /บันทึก/);
     await d2.context().close();
+  });
+
+  await step('E53', 'กดแอดมินได้แม้เครื่องเคยเก็บหน้าผู้ดูแลที่ผิดไว้ (โหลดใหม่เอง) · ถ้าไฟล์ Admin ในโปรเจกต์ผิด แจ้งวิธีแก้แทนหน้าค้าง', async () => {
+    const ver = app.env.context.APP.VERSION;
+    // เครื่องที่เคยเก็บหน้าที่ผิด (เนื้อหาของ Index) ไว้ในเวอร์ชันเดียวกัน
+    const bad = JSON.stringify({ v: ver, html: '<div id="bootScreen">&lt;?= app.nameTh ?&gt;</div>', script: '' });
+    const d = await newPage({ desktop: true, init: (b) => { try { localStorage.setItem('wsh_admin_ui', b); } catch (e) { /* ignore */ } }, initArg: bad });
+    await loginOk(d, DEFAULTS.adminUser, ADMIN_NEW_PW);
+    await d.click('#toAdminBtn');
+    await d.waitForSelector('#view-admin:not([hidden]) #adminNav');
+    assert.ok(/WSH-ADMIN-UI/.test(await d.evaluate(() => localStorage.getItem('wsh_admin_ui'))), 'เก็บหน้าที่ถูกต้องแทน');
+    await d.context().close();
+    // ไฟล์ Admin ในโปรเจกต์ผิด → หน้าต่างบอกวิธีแก้ ไม่รันสคริปต์ของหน้าที่ผิด
+    const H = app.env.context.HtmlService, orig = H.createHtmlOutputFromFile;
+    H.createHtmlOutputFromFile = (name) => orig.call(H, ['Admin', 'AdminDashboard', 'AdminScript'].includes(name) ? 'Index' : name);
+    try {
+      const d2 = await newPage({ desktop: true });
+      await loginOk(d2, DEFAULTS.adminUser, ADMIN_NEW_PW);
+      await d2.click('#toAdminBtn');
+      await d2.locator('.modal', { hasText: 'เปิดหน้าผู้ดูแลระบบไม่ได้' }).waitFor();
+      assert.ok(/dist\/Admin\.html/.test(await d2.textContent('.modal')));
+      assert.ok(await d2.isHidden('#view-admin'));
+      assert.strictEqual(await d2.evaluate(() => localStorage.getItem('wsh_admin_ui')), null);
+      await d2.context().close();
+    } finally { H.createHtmlOutputFromFile = orig; }
   });
 
   await step('E20', 'ไม่มี JavaScript error ในทุกหน้าที่ทดสอบ', async () => {

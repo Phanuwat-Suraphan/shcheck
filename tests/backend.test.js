@@ -2079,6 +2079,18 @@ test('W06', 'หน้าเว็บของโรงเรียน: doPost �
   assert.strictEqual(ok(sys.env.call('getPublicConfig')).publicAppUrl, 'https://school.example/shcheck/app/');
 });
 
+test('W07', 'วางไฟล์ผิด (ไฟล์ Admin มีเนื้อหาของไฟล์ Index): เปิดหน้าผู้ดูแลระบบแล้วแจ้งวิธีแก้ (BAD_INSTALL) ไม่ส่งหน้าที่ใช้ไม่ได้ไป', () => {
+  const sys = newSystem();
+  const H = sys.env.context.HtmlService, orig = H.createHtmlOutputFromFile;
+  H.createHtmlOutputFromFile = (name) => orig.call(H, name === 'Admin' || name === 'AdminDashboard' || name === 'AdminScript' ? 'Index' : name);
+  try {
+    const r = expectErr(sys.api(sys.admin, 'admin.view', {}), 'BAD_INSTALL');
+    assert.ok(/ไฟล์ Admin มีเนื้อหาเดียวกับไฟล์ Index/.test(r.error) && /dist\/Admin\.html/.test(r.error), r.error);
+  } finally { H.createHtmlOutputFromFile = orig; }
+  const v = ok(sys.api(sys.admin, 'admin.view', {}));
+  assert.ok((v.html + v.script).includes('WSH-ADMIN-UI'));
+});
+
 test('W01', 'doGet: แสดงหน้าเว็บ, มี viewport สำหรับมือถือ, ไม่มี Spreadsheet ID/ข้อมูลลับในหน้าเว็บ', () => {
   const sys = newSystem();
   const out = sys.env.context.doGet({ parameter: {} });
