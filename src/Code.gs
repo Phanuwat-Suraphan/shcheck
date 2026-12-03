@@ -10,8 +10,9 @@
  *   - ฟังก์ชันระดับบนสุดที่ "ไม่" ลงท้ายด้วย "_" สามารถถูกเรียกจาก Browser ผ่าน
  *     google.script.run ได้ทั้งหมด
  *   - ระบบนี้จึงเปิดเฉพาะฟังก์ชันสาธารณะที่จำเป็น ได้แก่
- *       doGet, include, getPublicConfig, bootstrap, login, resumeSession, register, firstRunSetup,
+ *       doGet, doPost, include, getPublicConfig, bootstrap, login, resumeSession, register, firstRunSetup,
  *       requestPasswordReset, api
+ *       (doPost = ทางเรียกเดียวกันสำหรับ "หน้าเว็บของโรงเรียน" ที่โฮสต์แยก — เปิดเฉพาะรายการเดียวกันนี้)
  *       และฟังก์ชันสำหรับผู้พัฒนา (SetupSystem, CreateFirstAdmin, EmergencyResetAdmin,
  *       BenchmarkPasswordHashing, DailyMaintenance) ซึ่งตรวจสอบว่าเรียกจาก
  *       Apps Script Editor โดยเจ้าของโปรเจกต์เท่านั้น
@@ -27,7 +28,7 @@ var APP = {
   SCHOOL_FULL: 'โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่',
   NAME_EN: 'Wat Sao Hin School Attendance System',
   SLOGAN: 'ระบบลงเวลาอัจฉริยะ สะดวก โปร่งใส ตรวจสอบได้',
-  VERSION: '1.22.1',
+  VERSION: '1.23.0',
   TZ: 'Asia/Bangkok'
 };
 
@@ -79,10 +80,45 @@ function doGet(e) {
     slogan: APP.SLOGAN,
     version: APP.VERSION
   };
+  if (e && e.parameter && e.parameter.shell === '1') {
+    // หน้าเว็บของโรงเรียน (เช่น GitHub Pages) โหลดหน้าแอปจากที่นี่ — HTML เดียวกับหน้าเว็บปกติ ไม่มีข้อมูลลับ
+    return jsonOut_({ ok: true, version: APP.VERSION, html: tpl.evaluate().getContent() });
+  }
   return tpl.evaluate()
     .setTitle(APP.NAME_TH + ' | ' + APP.SCHOOL_FULL)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+/**
+ * "หน้าเว็บของโรงเรียน" ที่โฮสต์แยก (เช่น GitHub Pages) เรียกระบบผ่าน HTTPS POST แทน google.script.run
+ * — iPhone ถือเป็นเว็บปกติจึงจำการเข้าสู่ระบบได้ (หน้าเว็บของ Apps Script อยู่ในเฟรมของ Google ซึ่ง iPhone ล้างทุกครั้งที่ปิด Safari)
+ * เปิดเฉพาะฟังก์ชันเดียวกับที่ google.script.run เรียกได้อยู่แล้ว (ตรวจ Session/สิทธิ์ใน api() เหมือนเดิม)
+ * ไม่ใช้คุกกี้ → ไม่มีความเสี่ยง CSRF; Token อยู่ใน body ของคำขอเท่านั้น
+ */
+function rpcTable_() {
+  return {
+    getPublicConfig: getPublicConfig, bootstrap: bootstrap, login: login, resumeSession: resumeSession,
+    register: register, firstRunSetup: firstRunSetup, requestPasswordReset: requestPasswordReset, api: api
+  };
+}
+
+function doPost(e) {
+  var out;
+  try {
+    var body = JSON.parse(String(e && e.postData && e.postData.contents || ''));
+    var table = rpcTable_(), name = String(body && body.fn || '');
+    if (!Object.prototype.hasOwnProperty.call(table, name)) throw new Error('fn');
+    var args = Array.isArray(body.args) ? body.args.slice(0, 4) : [];
+    out = { ok: true, result: table[name].apply(null, args) };
+  } catch (err) {
+    out = { ok: false, error: 'คำขอไม่ถูกต้อง' };
+  }
+  return jsonOut_(out);
+}
+
+function jsonOut_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
 /** รวมไฟล์ HTML ย่อยเข้ากับ Template (อนุญาตเฉพาะไฟล์ที่กำหนด) */
@@ -135,6 +171,7 @@ function getPublicConfig() {
         setupSheetName: SETUP_SHEET_,
         allowRegistration: s ? s.allowRegistration : false,
         rememberDays: s ? s.rememberDays : 0,
+        publicAppUrl: s ? s.publicAppUrl : '',
         positions: POSITIONS,
         gpsRetentionDays: s ? s.gpsRetentionDays : 365,
         serverNow: nowMs_()

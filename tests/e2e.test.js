@@ -43,6 +43,7 @@ async function newPage(o = {}) {
   // หน้าต้อนรับครั้งแรกแสดงครั้งเดียวต่อเครื่อง — ปิดไว้ในการทดสอบอื่น (ทดสอบแยกด้วย o.welcome)
   await ctx.addInitScript((skip) => { if (skip) { try { localStorage.setItem('wsh_welcome_v1', '1'); } catch (e) { /* ignore */ } } }, !o.welcome);
   if (o.init) await ctx.addInitScript(o.init);
+  if (o.routes) await o.routes(ctx);
   const page = await ctx.newPage();
   page.setDefaultTimeout(+(process.env.PW_TIMEOUT || 15000)); // เครื่องทดสอบช้าเป็นบางช่วง → เผื่อเวลา
   page.on('pageerror', e => pageErrors.push(e.message));
@@ -1509,6 +1510,83 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     await again.click('.tabnav [data-tab="account"]');
     assert.ok(/เปิดจากไอคอนส่วนตัว/.test(await again.textContent('#accDeviceText')));
     await again.context().close();
+  });
+
+  await step('E52', 'หน้าเว็บของโรงเรียน (เช่น GitHub Pages): iPhone เปิดเป็นเว็บปกติ เข้าสู่ระบบครั้งเดียว ปิดแล้วเปิดใหม่ไม่ต้องลงชื่อซ้ำ (ไม่ต้องใช้ไอคอนส่วนตัว) · ตั้งลิงก์ในหน้าตั้งค่าแล้ว QR/LINE ใช้ลิงก์ใหม่ · ลิงก์ /exec เดิมบน iPhone มีปุ่มไปลิงก์ใหม่', async () => {
+    const API = 'https://script.google.com/macros/s/TESTDEPLOY_0123456789abcdef/exec';
+    const SCHOOL = 'https://school.example/shcheck/app/';
+    const appDir = path.join(__dirname, '..', 'docs', 'app');
+    const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.json': 'application/json', '.png': 'image/png' };
+    // เว็บของโรงเรียน (โดเมนแยก) + ลิงก์ /exec ของ Google → ส่งต่อไปเซิร์ฟเวอร์ทดสอบ พร้อม CORS แบบเดียวกับ Apps Script
+    const wire = async (ctx) => {
+      await ctx.route('https://school.example/**', async r => {
+        const u = new URL(r.request().url());
+        let f = u.pathname.replace(/^\/shcheck\/app\/?/, '') || 'index.html';
+        if (f === 'config.js') return r.fulfill({ contentType: types['.js'], body: 'window.APP_API_URL = ' + JSON.stringify(API) + ';' });
+        const file = path.join(appDir, path.basename(f));
+        if (!fs.existsSync(file)) return r.fulfill({ status: 404, body: 'not found' });
+        return r.fulfill({ contentType: types[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
+      });
+      await ctx.route(API + '*', async r => {
+        const req = r.request(), u = new URL(req.url());
+        const resp = await fetch(base + '/exec' + u.search, { method: req.method(), headers: { 'content-type': 'text/plain;charset=utf-8' }, body: req.method() === 'POST' ? req.postData() : undefined });
+        await r.fulfill({ status: resp.status, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json; charset=utf-8' }, body: await resp.text() });
+      });
+    };
+    // 1) iPhone เปิดหน้าเว็บของโรงเรียน: เป็นเว็บปกติ ไม่มีคำเตือน ไม่ต้องสร้างไอคอน
+    const ip = await newPage({ device: 'iPhone 13', base: SCHOOL, routes: wire });
+    await ip.waitForSelector('#view-login:not([hidden])');
+    assert.ok(await ip.isHidden('#loginEnvNote'), 'หน้าเว็บของโรงเรียนจำการเข้าสู่ระบบได้ → ไม่มีคำเตือน');
+    assert.strictEqual(await ip.evaluate(() => !!(window.google && window.google.script)), false, 'ไม่ได้อยู่ในเฟรมของ Google');
+    await loginOk(ip, 'somsri.j', 'SomsriNew2026');
+    await ip.waitForTimeout(400);
+    assert.strictEqual(await ip.locator('.modal', { hasText: 'เพิ่มไอคอนเข้าระบบอัตโนมัติ' }).count(), 0, 'ไม่ต้องใช้ไอคอนส่วนตัว');
+    assert.ok(!/[?&]d=/.test(ip.url()));
+    await ip.click('#checkInBtn').catch(() => {}); // ลงเวลาผ่านหน้าเว็บของโรงเรียนได้ (เรียกระบบผ่าน HTTPS)
+    await shot(ip, '45-school-page-mobile.png');
+    // ปิด Safari แล้วเปิดใหม่: ข้อมูลของเว็บปกติยังอยู่ → เข้าระบบเองทันที
+    const ctx = ip.context();
+    await ip.close();
+    const p2 = await ctx.newPage();
+    p2.on('pageerror', e => pageErrors.push(e.message));
+    await p2.goto(SCHOOL);
+    await p2.waitForSelector('#view-app:not([hidden])');
+    assert.strictEqual(await p2.textContent('#homeName'), 'นางสาวสมศรี ใจดี');
+    await ctx.close();
+    // 2) ผู้ดูแลตั้ง "ลิงก์หน้าเว็บของโรงเรียน" → แชร์ระบบ/QR ใช้ลิงก์ใหม่
+    const d = await newPage({ desktop: true });
+    await loginOk(d, DEFAULTS.adminUser, ADMIN_NEW_PW);
+    await d.click('#toAdminBtn');
+    await d.waitForSelector('#view-admin:not([hidden])');
+    await d.click('#adminNav [data-sec="settings"]');
+    await d.waitForFunction(() => document.querySelector('#sRemember').value !== ''); // รอโหลดค่าตั้งเดิมก่อนแก้
+    await d.fill('#sPublicUrl', SCHOOL);
+    await d.click('#setForm button[type=submit]');
+    await toast(d, /บันทึก/);
+    await d.click('#adminNav [data-sec="share"]');
+    await d.waitForFunction((u) => document.querySelector('#shareUrl').value === u, SCHOOL);
+    assert.ok((await d.inputValue('#shareMsg')).includes(SCHOOL + '?openExternalBrowser=1'));
+    assert.ok(/ใช้ ลิงก์หน้าเว็บของโรงเรียน/.test(await d.textContent('#sharePublicText')));
+    await d.context().close();
+    // 3) iPhone เปิดลิงก์ /exec เดิม → แนะนำ/มีปุ่มไปลิงก์ใหม่
+    const old = await newPage({ device: 'iPhone 13' });
+    await old.waitForSelector('#loginEnvNote:not([hidden])');
+    assert.ok(/ลิงก์ใหม่ของโรงเรียน/.test(await old.textContent('#loginEnvText')));
+    assert.strictEqual(await old.getAttribute('#betterLinkBtn', 'href'), SCHOOL);
+    await loginOk(old, 'somsri.j', 'SomsriNew2026');
+    await old.locator('.modal', { hasText: 'ใช้ลิงก์ใหม่ของโรงเรียน' }).waitFor();
+    await old.context().close();
+    // คืนค่าเดิม
+    const d2 = await newPage({ desktop: true });
+    await loginOk(d2, DEFAULTS.adminUser, ADMIN_NEW_PW);
+    await d2.click('#toAdminBtn');
+    await d2.waitForSelector('#view-admin:not([hidden])');
+    await d2.click('#adminNav [data-sec="settings"]');
+    await d2.waitForFunction(() => document.querySelector('#sPublicUrl').value !== '');
+    await d2.fill('#sPublicUrl', '');
+    await d2.click('#setForm button[type=submit]');
+    await toast(d2, /บันทึก/);
+    await d2.context().close();
   });
 
   await step('E20', 'ไม่มี JavaScript error ในทุกหน้าที่ทดสอบ', async () => {

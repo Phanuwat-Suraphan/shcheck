@@ -233,6 +233,7 @@ var DEFAULT_SETTINGS_ = [
   ['CHECKIN_EARLIEST_TIME', '05:00', 'เวลาเร็วที่สุดที่เปิดให้ลงเวลาเข้างาน'],
   ['WORK_DAYS', '1,2,3,4,5', 'วันทำงานประจำสัปดาห์ 0=อาทิตย์ 1=จันทร์ ... 6=เสาร์'],
   ['ALLOW_HOLIDAY_CHECKIN', 'TRUE', 'อนุญาตให้ลงเวลาในวันหยุด (ปฏิบัติงานวันหยุด)'],
+  ['PUBLIC_APP_URL', '', 'ลิงก์หน้าเว็บของโรงเรียน (เช่น GitHub Pages) ที่เปิดระบบเป็นเว็บปกติ — iPhone จำการเข้าสู่ระบบได้ ใช้ใน QR/ข้อความ LINE (ว่าง = ใช้ลิงก์ /exec ของ Apps Script)'],
   ['STATS_START_DATE', '', 'วันที่เริ่มใช้ระบบจริง: ก่อนวันนี้ไม่นับสถิติ (ขาด/สาย/ลงเวลาไม่ครบ) ของทุกคน (ว่าง = นับตั้งแต่วันที่อนุมัติบัญชีของแต่ละคน)'],
   ['SESSION_TIMEOUT_MIN', '30', 'ออกจากระบบอัตโนมัติเมื่อไม่ได้ใช้งาน (นาที)'],
   ['MAX_LOGIN_ATTEMPTS', '5', 'จำนวนครั้งที่ใส่รหัสผ่านผิดได้ก่อนล็อกชั่วคราว'],
@@ -704,6 +705,7 @@ function parseSettings_(raw) {
     workEnd: time('WORK_END_TIME', '16:30'),
     checkinEarliest: time('CHECKIN_EARLIEST_TIME', '05:00'),
     workDays: workDays.length ? workDays : [1, 2, 3, 4, 5],
+    publicAppUrl: (function (v) { v = String(v || '').trim(); return /^https:\/\/[^\s"'<>]{4,190}$/.test(v) ? v : ''; })(raw.PUBLIC_APP_URL),
     // วันในอนาคต (แก้ในชีตเอง) ยังไม่มีผลจนถึงวันนั้น — ไม่ให้หน้าวันนี้ว่างระหว่างทดลองใช้
     statsStartDate: (function (v) { v = String(v || '').substr(0, 10); return isValidYmd_(v) && v <= todayStr_() ? v : ''; })(raw.STATS_START_DATE),
     allowHolidayCheckin: bool('ALLOW_HOLIDAY_CHECKIN'),

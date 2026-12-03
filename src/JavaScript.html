@@ -65,6 +65,13 @@
 
   /* ------------------------------------------------------------------ RPC */
   function run(fn, args) {
+    if (window.APP_API_URL && !(window.google && google.script && google.script.run)) {
+      // หน้าเว็บของโรงเรียน (โฮสต์แยก): text/plain = คำขอแบบง่าย ไม่ต้องขออนุญาต CORS ล่วงหน้า
+      return fetch(window.APP_API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: args || [] }), redirect: 'follow' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (x) { if (!x || !x.ok) throw new Error(x && x.error || 'RPC'); return x.result; })
+        .catch(function (e) { throw appErr('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', 'NETWORK', null, e); });
+    }
     return new Promise(function (resolve, reject) {
       if (!window.google || !google.script || !google.script.run) {
         reject(appErr('ไม่สามารถเชื่อมต่อ Google Apps Script ได้ กรุณาเปิดผ่าน URL ของเว็บแอป', 'NO_GAS'));
@@ -169,12 +176,24 @@
   }
   function isMacSafari() { var ua = navigator.userAgent; return /Macintosh/.test(ua) && /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/.test(ua) && !isIOS(); }
   function isTouch() { try { return window.matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } }
+  /** หน้าเว็บอยู่ในเฟรมของ Google (ลิงก์ /exec มี google.script เสมอ) — ถ้าเปิดจากหน้าเว็บของโรงเรียนจะเป็นเว็บปกติ */
+  function inFrame() {
+    if (window.google && google.script && google.script.run) return true;
+    try { return window.top !== window.self; } catch (e) { return true; }
+  }
   /** เครื่องนี้จำการเข้าสู่ระบบข้ามวันไม่ได้ → ต้องใช้ไอคอน/บุ๊กมาร์กส่วนตัว (รหัสอยู่ในลิงก์) */
-  function needsLinkDevice() { return isIOS() || isMacSafari() || !storageWorks(); }
+  function needsLinkDevice() { return (inFrame() && (isIOS() || isMacSafari())) || !storageWorks(); }
+  /** ลิงก์หน้าเว็บของโรงเรียน (ตั้งในหน้าตั้งค่า) เมื่อกำลังเปิดจากลิงก์ /exec — iPhone ใช้ลิงก์นั้นแล้วจำการเข้าสู่ระบบได้ */
+  function betterLink() { return S.cfg && S.cfg.publicAppUrl && inFrame() ? S.cfg.publicAppUrl : ''; }
   /** อ่านพารามิเตอร์ของลิงก์หน้าเว็บ (d = รหัสเครื่อง, f = ขนาดตัวอักษร) → Promise<{d, f}> */
   function readUrlParams() {
     return new Promise(function (resolve) {
       var done = false, fin = function (p) { if (!done) { done = true; resolve(p || {}); } };
+      if (!(window.google && google.script && google.script.url)) { // เว็บปกติ: อ่านจากแถบลิงก์ได้เลย
+        var p = {};
+        try { new URLSearchParams(location.search).forEach(function (v, k) { if (!(k in p)) p[k] = v; }); } catch (e) { /* ignore */ }
+        fin(p); return;
+      }
       try {
         google.script.url.getLocation(function (loc) { fin(loc && loc.parameter ? loc.parameter : {}); });
         setTimeout(fin, 1500);
@@ -185,8 +204,22 @@
   function setUrlDevice(dev) {
     var p = {};
     if (dev) { p.d = dev; var f = local.get('wsh_font'); if (f && f !== '1') p.f = f; }
-    try { google.script.history.replace(null, p, ''); } catch (e) { /* ignore */ }
+    try {
+      if (window.google && google.script && google.script.history) google.script.history.replace(null, p, '');
+      else { var q = new URLSearchParams(p).toString(); history.replaceState(null, '', location.pathname + (q ? '?' + q : '')); }
+    } catch (e) { /* ignore */ }
     S.urlDevice = dev || '';
+  }
+  /** โรงเรียนมีหน้าเว็บของตนเอง: ให้เปิดลิงก์นั้นแทน (จำการเข้าสู่ระบบได้ตามปกติ ไม่ต้องใช้ไอคอนส่วนตัว) */
+  function offerBetterLink() {
+    var url = betterLink();
+    modal({
+      title: 'ใช้ลิงก์ใหม่ของโรงเรียน', icon: 'open_in_new',
+      body: '<p>ลิงก์ที่เปิดอยู่นี้ ' + (isIOS() ? 'iPhone/iPad' : 'เบราว์เซอร์นี้') + ' จะลืมการเข้าสู่ระบบเมื่อปิดแอป — โรงเรียนมี <b>ลิงก์ใหม่</b> ที่จำการเข้าสู่ระบบได้ตามปกติ</p>' +
+        '<ol class="howto"><li>แตะ <b>เปิดลิงก์ใหม่</b> แล้วเข้าสู่ระบบ (ติ๊กจำการเข้าสู่ระบบ) อีกครั้งเดียว</li><li>ครั้งต่อไปเปิดจากลิงก์ใหม่ (หรือเพิ่มลงหน้าจอโฮมจากลิงก์ใหม่) — ไม่ต้องลงชื่อซ้ำ</li></ol>' +
+        '<p class="mb-0"><a class="btn block" target="_top" rel="noopener" href="' + esc(url) + '">' + icon('open_in_new') + 'เปิดลิงก์ใหม่</a></p>',
+      actions: [{ label: 'ไว้ภายหลัง', cls: 'outline' }]
+    });
   }
   /** สร้างไอคอนเข้าระบบอัตโนมัติ (iPhone): ทำให้ลิงก์ของหน้านี้มีรหัสเครื่อง แล้วแนะนำให้เพิ่มลงหน้าจอโฮม */
   function startIconFlow(reason) {
@@ -589,8 +622,13 @@
     var app = inAppBrowser();
     if (app) return 'กำลังเปิดผ่านแอป <b>' + app + '</b> — ' + app + ' ไม่จำการเข้าสู่ระบบ (ต้องลงชื่อใหม่ทุกครั้ง) และตำแหน่ง GPS อาจไม่แม่น: แตะเมนู <b>⋯</b> หรือ <b>⋮</b> แล้วเลือก <b>เปิดในเบราว์เซอร์</b> (Safari/Chrome)';
     if (S.cfg && S.cfg.rememberDays === 0) return '';
-    if (isIOS()) return '<b>iPhone/iPad ลืมการเข้าสู่ระบบทุกครั้งที่ปิด Safari</b> — ถ้าเปิดจากลิงก์หรือไอคอนธรรมดาจะต้องลงชื่อใหม่ทุกครั้ง: เข้าสู่ระบบครั้งนี้ (ติ๊กจำการเข้าสู่ระบบ) แล้วทำตามหน้าต่าง <b>เพิ่มไอคอนเข้าระบบอัตโนมัติ</b> จากนั้นเปิดจากไอคอนนั้นทุกครั้ง';
-    if (isMacSafari()) return '<b>Safari บน Mac ลืมการเข้าสู่ระบบเมื่อปิด Safari</b> — ติ๊กจำการเข้าสู่ระบบ แล้วทำตามหน้าต่าง <b>บุ๊กมาร์กเข้าระบบอัตโนมัติ</b> (หรือใช้ Chrome)';
+    var better = betterLink();
+    if (better && (isIOS() || isMacSafari() || !storageWorks())) {
+      return '<b>' + (isIOS() ? 'iPhone/iPad' : 'เบราว์เซอร์นี้') + ' ลืมการเข้าสู่ระบบเมื่อเปิดจากลิงก์นี้</b> — ใช้ <b>ลิงก์ใหม่ของโรงเรียน</b> แล้วจะจำการเข้าสู่ระบบได้ (ใช้ลิงก์นี้แทนลิงก์เดิม/ไอคอนเดิม)' +
+        '<div style="margin-top:8px"><a class="btn sm" id="betterLinkBtn" target="_top" rel="noopener" href="' + esc(better) + '">' + icon('open_in_new') + 'เปิดลิงก์ใหม่ของโรงเรียน</a></div>';
+    }
+    if (isIOS() && inFrame()) return '<b>iPhone/iPad ลืมการเข้าสู่ระบบทุกครั้งที่ปิด Safari</b> — ถ้าเปิดจากลิงก์หรือไอคอนธรรมดาจะต้องลงชื่อใหม่ทุกครั้ง: เข้าสู่ระบบครั้งนี้ (ติ๊กจำการเข้าสู่ระบบ) แล้วทำตามหน้าต่าง <b>เพิ่มไอคอนเข้าระบบอัตโนมัติ</b> จากนั้นเปิดจากไอคอนนั้นทุกครั้ง';
+    if (isMacSafari() && inFrame()) return '<b>Safari บน Mac ลืมการเข้าสู่ระบบเมื่อปิด Safari</b> — ติ๊กจำการเข้าสู่ระบบ แล้วทำตามหน้าต่าง <b>บุ๊กมาร์กเข้าระบบอัตโนมัติ</b> (หรือใช้ Chrome)';
     if (!storageWorks()) return '<b>เบราว์เซอร์นี้ไม่ให้เว็บจำการเข้าสู่ระบบ</b> (เช่น บล็อกคุกกี้ของบุคคลที่สาม หรือโหมดไม่ระบุตัวตน) — ติ๊กจำการเข้าสู่ระบบ แล้วทำตามหน้าต่าง <b>เพิ่มไอคอน/บุ๊กมาร์กเข้าระบบอัตโนมัติ</b>';
     return '';
   }
@@ -678,7 +716,7 @@
       session.set('wsh_token', S.token);
       enterApp(res.data);
       if (remember && res.data.device && needsLinkDevice() && !(res.data.mustChangePassword || (res.data.user && res.data.user.mustChangePassword))) {
-        startIconFlow(S.iconExpired ? 'ไอคอนเดิมใช้ไม่ได้แล้ว — สร้างไอคอนใหม่แทน' : '');
+        if (betterLink()) offerBetterLink(); else startIconFlow(S.iconExpired ? 'ไอคอนเดิมใช้ไม่ได้แล้ว — สร้างไอคอนใหม่แทน' : '');
         S.iconExpired = false;
       }
     }).catch(function (err) { setBtnLoading(btn, false); showLoginAlert(err.message); });

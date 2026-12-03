@@ -428,7 +428,9 @@ function getAppLink_(ctx) {
   var url = '';
   try { url = String(ScriptApp.getService().getUrl() || ''); } catch (e) { url = ''; }
   url = url.replace(/\/dev(\?.*)?$/, '/exec');
-  return { url: url, school: APP.SCHOOL_FULL, nameTh: APP.NAME_TH, allowRegistration: ctx.settings.allowRegistration };
+  var pub = ctx.settings.publicAppUrl;
+  // มีหน้าเว็บของโรงเรียน → ใช้เป็นลิงก์หลักใน QR/ข้อความ LINE (iPhone จำการเข้าสู่ระบบได้)
+  return { url: pub || url, execUrl: url, publicUrl: pub, school: APP.SCHOOL_FULL, nameTh: APP.NAME_TH, allowRegistration: ctx.settings.allowRegistration };
 }
 
 function updateEmployee_(ctx, p) {
@@ -590,6 +592,7 @@ var SETTING_RULES_ = {
   WORK_DAYS: { type: 'workdays', label: 'วันทำงานประจำสัปดาห์' },
   ALLOW_HOLIDAY_CHECKIN: { type: 'bool', label: 'อนุญาตลงเวลาวันหยุด' },
   STATS_START_DATE: { type: 'optdate', notFuture: true, label: 'วันที่เริ่มใช้ระบบจริง' },
+  PUBLIC_APP_URL: { type: 'opturl', label: 'ลิงก์หน้าเว็บของโรงเรียน' },
   SESSION_TIMEOUT_MIN: { type: 'int', min: 5, max: 360, label: 'หมดเวลาการใช้งาน (นาที)' },
   MAX_LOGIN_ATTEMPTS: { type: 'int', min: 3, max: 20, label: 'จำนวนครั้งที่ใส่รหัสผิดได้' },
   LOCKOUT_MIN: { type: 'int', min: 1, max: 1440, label: 'ระยะเวลาล็อกบัญชี (นาที)' },
@@ -652,6 +655,11 @@ function normalizeSetting_(key, value) {
       });
       if (!uniq.length) throw appError_('กรุณาเลือกวันทำงานอย่างน้อย 1 วัน', 'VALIDATION', { field: key });
       return uniq.sort().join(',');
+    case 'opturl': // เว้นว่าง = ไม่ใช้
+      v = cleanLine_(value, 200);
+      if (v === '') return '';
+      if (!/^https:\/\/[^\s"'<>]{4,190}$/.test(v)) throw appError_(rule.label + 'ต้องขึ้นต้นด้วย https:// (เช่น https://ชื่อผู้ใช้.github.io/shcheck/app/)', 'VALIDATION', { field: key });
+      return v;
     case 'optdate': // เว้นว่าง = ไม่ใช้
       if (v === '') return '';
       if (!isValidYmd_(v)) throw appError_(rule.label + 'ไม่ถูกต้อง (รูปแบบ ปี-เดือน-วัน)', 'VALIDATION', { field: key });

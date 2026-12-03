@@ -123,6 +123,26 @@ function attachServer(env, o) {
         });
         return;
       }
+      // จำลองลิงก์ /exec ของ Apps Script สำหรับ "หน้าเว็บของโรงเรียน": GET ?shell=1 และ POST (doPost) ตอบ JSON พร้อม CORS
+      if (req.url === '/exec' || req.url.startsWith('/exec?')) {
+        const cors = { 'access-control-allow-origin': '*', 'content-type': 'application/json; charset=utf-8' };
+        const send = (out) => { res.writeHead(200, cors); res.end(out && out.getContent ? out.getContent() : JSON.stringify(out)); };
+        if (req.method === 'GET') {
+          const q = new URL(req.url, 'http://x').searchParams, parameter = {};
+          q.forEach((v, k) => { parameter[k] = v; });
+          send(env.context.doGet({ parameter }));
+          return;
+        }
+        if (req.method === 'POST') {
+          const chunks = [];
+          req.on('data', c => { chunks.push(c); });
+          req.on('end', () => {
+            try { send(env.context.doPost({ postData: { contents: Buffer.concat(chunks).toString('utf8'), type: 'text/plain' } })); }
+            catch (e) { res.writeHead(500, cors); res.end(JSON.stringify({ ok: false, error: String(e.message || e) })); }
+          });
+          return;
+        }
+      }
       if (req.method === 'GET' && req.url.startsWith('/__clock?')) {
         const t = decodeURIComponent(req.url.split('?')[1]);
         env.clock.setBkk(t);

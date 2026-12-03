@@ -286,6 +286,7 @@ flowchart LR
 | `src/Leave.gs` | ใบลา, คำร้องแก้ไขเวลา, ไฟล์แนบ (ตรวจชนิดไฟล์จริง, ตรวจสิทธิ์ก่อนดาวน์โหลด) |
 | `src/Admin.gs` | ภาพรวม, จัดการสมาชิก, ตั้งค่า, ปฏิทิน, Audit Log, คำนวณสรุปใหม่ |
 | `src/Reports.gs` | คำนวณสถานะรายวัน, รายงานรายวัน/เดือน/ปี/บุคคล, Export Excel/PDF |
+| `docs/app/` | หน้าเว็บของโรงเรียน (โฮสต์บน GitHub Pages หรือเว็บใดก็ได้): โหลดหน้าแอปจาก `doGet?shell=1` แล้วเรียกระบบผ่าน `doPost` — เว็บปกติจึงจำการเข้าสู่ระบบบน iPhone ได้ |
 | `src/SignOff.gs` | ลายเซ็นสแกน (ตรวจไฟล์ PNG), ลงนามรับรองบัญชีลงเวลาย้อนหลังหลายวัน, ข้อมูลพิมพ์บัญชีลงเวลาทั้งเดือน |
 | `src/Database.gs` | Schema 11 ชีต, `SetupSystem()`, CRUD, แคชแบบมีเวอร์ชัน, Audit, งานบำรุงรักษา (`DailyMaintenance`) |
 | `src/Index.html` | โครงหน้าเว็บหลัก (Template) |
@@ -386,6 +387,6 @@ flowchart LR
 |---|---|
 | ![](screenshots/41-signoff-desktop.png) | ![](screenshots/42-signbook-signed-print.png) |
 
-| iPhone: สร้างไอคอนเข้าระบบอัตโนมัติ | เปิดผ่าน LINE: หน้าเข้าสู่ระบบบอกให้เปิดใน Safari/Chrome |
-|---|---|
-| ![](screenshots/43-iphone-icon-mobile.png) | ![](screenshots/44-line-login-note-mobile.png) |
+| iPhone: สร้างไอคอนเข้าระบบอัตโนมัติ | เปิดผ่าน LINE: หน้าเข้าสู่ระบบบอกให้เปิดใน Safari/Chrome | หน้าเว็บของโรงเรียน (GitHub Pages): ไม่มีแถบของ Google จำการเข้าสู่ระบบได้ |
+|---|---|---|
+| ![](screenshots/43-iphone-icon-mobile.png) | ![](screenshots/44-line-login-note-mobile.png) | ![](screenshots/45-school-page-mobile.png) |

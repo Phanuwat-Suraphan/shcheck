@@ -1627,7 +1627,7 @@ window.Admin = (function () {
   }
   var TEXT_SETTINGS = ['SCHOOL_LAT', 'SCHOOL_LNG', 'GEOFENCE_RADIUS_M', 'MAX_GPS_ACCURACY_M', 'WORK_START_TIME', 'LATE_AFTER_TIME', 'WORK_END_TIME', 'CHECKIN_EARLIEST_TIME',
     'SESSION_TIMEOUT_MIN', 'MAX_LOGIN_ATTEMPTS', 'LOCKOUT_MIN', 'REMEMBER_DEVICE_DAYS', 'GPS_RETENTION_DAYS', 'CORRECTION_MAX_DAYS',
-    'DIRECTOR_NAME', 'DIRECTOR_POSITION', 'SCHOOL_AFFILIATION', 'EVAL_LEAVE_MAX_TIMES', 'EVAL_LEAVE_MAX_DAYS', 'EVAL_LATE_MAX_TIMES', 'STATS_START_DATE'];
+    'DIRECTOR_NAME', 'DIRECTOR_POSITION', 'SCHOOL_AFFILIATION', 'PUBLIC_APP_URL', 'EVAL_LEAVE_MAX_TIMES', 'EVAL_LEAVE_MAX_DAYS', 'EVAL_LATE_MAX_TIMES', 'STATS_START_DATE'];
   function loadSettings() {
     A.api('settings.get', {}, { loadingText: 'กำลังโหลดการตั้งค่า...' }).then(function (s) {
       var f = $('#setForm'), v = s.values;
@@ -1702,6 +1702,7 @@ window.Admin = (function () {
     A.setBtnLoading(btn, true);
     A.api('settings.save', { values: values }, { silent: true }).then(function (r) {
       A.setBtnLoading(btn, false); A.toast(r.message, 'success'); loadSettings();
+      st.appLink = null; st.appUrl = ''; $('#shareUrl').value = ''; // ลิงก์หน้าเว็บของโรงเรียนอาจเปลี่ยน → หน้าแชร์ระบบโหลดใหม่
     }).catch(function (x) { A.setBtnLoading(btn, false); A.handleFormError(f, x); });
   }
 
@@ -1722,6 +1723,9 @@ window.Admin = (function () {
     $('#shareCopyBtn').addEventListener('click', function () { A.copyText(st.appUrl, 'คัดลอกลิงก์แล้ว'); });
     $('#shareMsgCopyBtn').addEventListener('click', function () { A.copyText($('#shareMsg').value, 'คัดลอกข้อความแล้ว — วางในกลุ่ม LINE ของโรงเรียนได้เลย'); });
     $('#sharePosterBtn').addEventListener('click', printPoster);
+    $('#sharePublicNote').addEventListener('click', function (e) {
+      if (e.target.closest('#shareExecCopy') && st.appLink) A.copyText(st.appLink.execUrl, 'คัดลอกลิงก์ /exec แล้ว — วางใน config.js ของหน้าเว็บของโรงเรียน');
+    });
     $('#shareDownloadBtn').addEventListener('click', function () {
       try { A.downloadBase64(window.WshQR.pngBase64(lineUrl(st.appUrl), 12), 'image/png', 'WatSaoHin_Attendance_QR.png'); } catch (e) { A.toast(e.message, 'error'); }
     });
@@ -1737,7 +1741,14 @@ window.Admin = (function () {
   function renderShare() {
     var u = st.appUrl || '', ok = validLink(u);
     $('#shareQr').innerHTML = ok ? window.WshQR.svg(lineUrl(u)) : A.emptyState('ยังไม่มีลิงก์ระบบ — วางลิงก์ที่ลงท้ายด้วย /exec ที่ได้จากการ Deploy', 'link_off');
-    $('#shareUrlWarn').hidden = !ok || /\/exec$/.test(u);
+    $('#shareUrlWarn').hidden = !ok || !/\/dev(\?|$)/.test(u);
+    var pub = st.appLink && st.appLink.publicUrl;
+    $('#sharePublicNote').hidden = false;
+    $('#sharePublicText').innerHTML = pub && u === pub
+      ? 'ใช้ <b>ลิงก์หน้าเว็บของโรงเรียน</b> — ครูที่ใช้ iPhone ไม่ต้องลงชื่อใหม่ทุกครั้ง (ลิงก์ /exec เดิมยังใช้ได้ และจะแนะนำให้ย้ายมาลิงก์นี้)'
+      : 'ครูที่ใช้ <b>iPhone</b> และเปิดจากลิงก์ /exec ต้องลงชื่อใหม่ทุกครั้งที่ปิด Safari (ข้อจำกัดของ Apple) — ตั้ง <b>ลิงก์หน้าเว็บของโรงเรียน</b> ในหน้าตั้งค่า แล้ว QR/ข้อความ LINE จะใช้ลิงก์นั้นแทน';
+    var ex = st.appLink && st.appLink.execUrl;
+    if (ex) $('#sharePublicText').innerHTML += '<div style="margin-top:6px">ลิงก์ /exec สำหรับไฟล์ <code>config.js</code> ของหน้าเว็บของโรงเรียน: <button type="button" class="link-btn" id="shareExecCopy">' + icon('content_copy') + 'คัดลอกลิงก์ /exec</button></div>';
     $('#shareMsg').value = ok ? shareMessage(u) : '';
     ['#shareCopyBtn', '#sharePosterBtn', '#shareDownloadBtn', '#shareMsgCopyBtn'].forEach(function (s) { $(s).disabled = !ok; });
   }

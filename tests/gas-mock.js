@@ -448,6 +448,13 @@ function createGasEnv(opts = {}) {
     }
   };
 
+  const ContentService = {
+    MimeType: { JSON: 'application/json', TEXT: 'text/plain' },
+    createTextOutput(c) {
+      return { content: String(c === undefined ? '' : c), mime: 'text/plain',
+        setMimeType(m) { this.mime = m; return this; }, getContent() { return this.content; }, getMimeType() { return this.mime; } };
+    }
+  };
   const Logger = { log: (...a) => { state.logs.push(a.join(' ')); } };
   const quietConsole = {
     log: (...a) => state.logs.push(a.join(' ')),
@@ -458,7 +465,7 @@ function createGasEnv(opts = {}) {
 
   const context = vm.createContext({
     console: quietConsole, Logger, SpreadsheetApp, PropertiesService, CacheService, LockService, Utilities,
-    Session, HtmlService, DriveApp, ScriptApp, UrlFetchApp,
+    Session, HtmlService, ContentService, DriveApp, ScriptApp, UrlFetchApp,
     // ใช้ Date ของ Node ร่วมกัน เพื่อให้ instanceof Date ทำงานข้าม realm ได้เหมือน Apps Script
     Date, Intl
   });

@@ -1,5 +1,5 @@
 /*
- * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.22.1
+ * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.23.0
  * ชุดติดตั้งแบบง่าย: ไฟล์ Code.gs (โค้ดฝั่ง Server ทั้งหมด)
  * ไฟล์นี้สร้างอัตโนมัติจากโฟลเดอร์ src/ ด้วย tools/build-bundle.js — แก้ไขที่ src/ แล้วสร้างใหม่
  */
@@ -18,8 +18,9 @@
  *   - ฟังก์ชันระดับบนสุดที่ "ไม่" ลงท้ายด้วย "_" สามารถถูกเรียกจาก Browser ผ่าน
  *     google.script.run ได้ทั้งหมด
  *   - ระบบนี้จึงเปิดเฉพาะฟังก์ชันสาธารณะที่จำเป็น ได้แก่
- *       doGet, include, getPublicConfig, bootstrap, login, resumeSession, register, firstRunSetup,
+ *       doGet, doPost, include, getPublicConfig, bootstrap, login, resumeSession, register, firstRunSetup,
  *       requestPasswordReset, api
+ *       (doPost = ทางเรียกเดียวกันสำหรับ "หน้าเว็บของโรงเรียน" ที่โฮสต์แยก — เปิดเฉพาะรายการเดียวกันนี้)
  *       และฟังก์ชันสำหรับผู้พัฒนา (SetupSystem, CreateFirstAdmin, EmergencyResetAdmin,
  *       BenchmarkPasswordHashing, DailyMaintenance) ซึ่งตรวจสอบว่าเรียกจาก
  *       Apps Script Editor โดยเจ้าของโปรเจกต์เท่านั้น
@@ -35,7 +36,7 @@ var APP = {
   SCHOOL_FULL: 'โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่',
   NAME_EN: 'Wat Sao Hin School Attendance System',
   SLOGAN: 'ระบบลงเวลาอัจฉริยะ สะดวก โปร่งใส ตรวจสอบได้',
-  VERSION: '1.22.1',
+  VERSION: '1.23.0',
   TZ: 'Asia/Bangkok'
 };
 
@@ -87,10 +88,45 @@ function doGet(e) {
     slogan: APP.SLOGAN,
     version: APP.VERSION
   };
+  if (e && e.parameter && e.parameter.shell === '1') {
+    // หน้าเว็บของโรงเรียน (เช่น GitHub Pages) โหลดหน้าแอปจากที่นี่ — HTML เดียวกับหน้าเว็บปกติ ไม่มีข้อมูลลับ
+    return jsonOut_({ ok: true, version: APP.VERSION, html: tpl.evaluate().getContent() });
+  }
   return tpl.evaluate()
     .setTitle(APP.NAME_TH + ' | ' + APP.SCHOOL_FULL)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+/**
+ * "หน้าเว็บของโรงเรียน" ที่โฮสต์แยก (เช่น GitHub Pages) เรียกระบบผ่าน HTTPS POST แทน google.script.run
+ * — iPhone ถือเป็นเว็บปกติจึงจำการเข้าสู่ระบบได้ (หน้าเว็บของ Apps Script อยู่ในเฟรมของ Google ซึ่ง iPhone ล้างทุกครั้งที่ปิด Safari)
+ * เปิดเฉพาะฟังก์ชันเดียวกับที่ google.script.run เรียกได้อยู่แล้ว (ตรวจ Session/สิทธิ์ใน api() เหมือนเดิม)
+ * ไม่ใช้คุกกี้ → ไม่มีความเสี่ยง CSRF; Token อยู่ใน body ของคำขอเท่านั้น
+ */
+function rpcTable_() {
+  return {
+    getPublicConfig: getPublicConfig, bootstrap: bootstrap, login: login, resumeSession: resumeSession,
+    register: register, firstRunSetup: firstRunSetup, requestPasswordReset: requestPasswordReset, api: api
+  };
+}
+
+function doPost(e) {
+  var out;
+  try {
+    var body = JSON.parse(String(e && e.postData && e.postData.contents || ''));
+    var table = rpcTable_(), name = String(body && body.fn || '');
+    if (!Object.prototype.hasOwnProperty.call(table, name)) throw new Error('fn');
+    var args = Array.isArray(body.args) ? body.args.slice(0, 4) : [];
+    out = { ok: true, result: table[name].apply(null, args) };
+  } catch (err) {
+    out = { ok: false, error: 'คำขอไม่ถูกต้อง' };
+  }
+  return jsonOut_(out);
+}
+
+function jsonOut_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
 /** รวมไฟล์ HTML ย่อยเข้ากับ Template (อนุญาตเฉพาะไฟล์ที่กำหนด) */
@@ -143,6 +179,7 @@ function getPublicConfig() {
         setupSheetName: SETUP_SHEET_,
         allowRegistration: s ? s.allowRegistration : false,
         rememberDays: s ? s.rememberDays : 0,
+        publicAppUrl: s ? s.publicAppUrl : '',
         positions: POSITIONS,
         gpsRetentionDays: s ? s.gpsRetentionDays : 365,
         serverNow: nowMs_()
@@ -789,6 +826,7 @@ var DEFAULT_SETTINGS_ = [
   ['CHECKIN_EARLIEST_TIME', '05:00', 'เวลาเร็วที่สุดที่เปิดให้ลงเวลาเข้างาน'],
   ['WORK_DAYS', '1,2,3,4,5', 'วันทำงานประจำสัปดาห์ 0=อาทิตย์ 1=จันทร์ ... 6=เสาร์'],
   ['ALLOW_HOLIDAY_CHECKIN', 'TRUE', 'อนุญาตให้ลงเวลาในวันหยุด (ปฏิบัติงานวันหยุด)'],
+  ['PUBLIC_APP_URL', '', 'ลิงก์หน้าเว็บของโรงเรียน (เช่น GitHub Pages) ที่เปิดระบบเป็นเว็บปกติ — iPhone จำการเข้าสู่ระบบได้ ใช้ใน QR/ข้อความ LINE (ว่าง = ใช้ลิงก์ /exec ของ Apps Script)'],
   ['STATS_START_DATE', '', 'วันที่เริ่มใช้ระบบจริง: ก่อนวันนี้ไม่นับสถิติ (ขาด/สาย/ลงเวลาไม่ครบ) ของทุกคน (ว่าง = นับตั้งแต่วันที่อนุมัติบัญชีของแต่ละคน)'],
   ['SESSION_TIMEOUT_MIN', '30', 'ออกจากระบบอัตโนมัติเมื่อไม่ได้ใช้งาน (นาที)'],
   ['MAX_LOGIN_ATTEMPTS', '5', 'จำนวนครั้งที่ใส่รหัสผ่านผิดได้ก่อนล็อกชั่วคราว'],
@@ -1260,6 +1298,7 @@ function parseSettings_(raw) {
     workEnd: time('WORK_END_TIME', '16:30'),
     checkinEarliest: time('CHECKIN_EARLIEST_TIME', '05:00'),
     workDays: workDays.length ? workDays : [1, 2, 3, 4, 5],
+    publicAppUrl: (function (v) { v = String(v || '').trim(); return /^https:\/\/[^\s"'<>]{4,190}$/.test(v) ? v : ''; })(raw.PUBLIC_APP_URL),
     // วันในอนาคต (แก้ในชีตเอง) ยังไม่มีผลจนถึงวันนั้น — ไม่ให้หน้าวันนี้ว่างระหว่างทดลองใช้
     statsStartDate: (function (v) { v = String(v || '').substr(0, 10); return isValidYmd_(v) && v <= todayStr_() ? v : ''; })(raw.STATS_START_DATE),
     allowHolidayCheckin: bool('ALLOW_HOLIDAY_CHECKIN'),
@@ -4471,7 +4510,9 @@ function getAppLink_(ctx) {
   var url = '';
   try { url = String(ScriptApp.getService().getUrl() || ''); } catch (e) { url = ''; }
   url = url.replace(/\/dev(\?.*)?$/, '/exec');
-  return { url: url, school: APP.SCHOOL_FULL, nameTh: APP.NAME_TH, allowRegistration: ctx.settings.allowRegistration };
+  var pub = ctx.settings.publicAppUrl;
+  // มีหน้าเว็บของโรงเรียน → ใช้เป็นลิงก์หลักใน QR/ข้อความ LINE (iPhone จำการเข้าสู่ระบบได้)
+  return { url: pub || url, execUrl: url, publicUrl: pub, school: APP.SCHOOL_FULL, nameTh: APP.NAME_TH, allowRegistration: ctx.settings.allowRegistration };
 }
 
 function updateEmployee_(ctx, p) {
@@ -4633,6 +4674,7 @@ var SETTING_RULES_ = {
   WORK_DAYS: { type: 'workdays', label: 'วันทำงานประจำสัปดาห์' },
   ALLOW_HOLIDAY_CHECKIN: { type: 'bool', label: 'อนุญาตลงเวลาวันหยุด' },
   STATS_START_DATE: { type: 'optdate', notFuture: true, label: 'วันที่เริ่มใช้ระบบจริง' },
+  PUBLIC_APP_URL: { type: 'opturl', label: 'ลิงก์หน้าเว็บของโรงเรียน' },
   SESSION_TIMEOUT_MIN: { type: 'int', min: 5, max: 360, label: 'หมดเวลาการใช้งาน (นาที)' },
   MAX_LOGIN_ATTEMPTS: { type: 'int', min: 3, max: 20, label: 'จำนวนครั้งที่ใส่รหัสผิดได้' },
   LOCKOUT_MIN: { type: 'int', min: 1, max: 1440, label: 'ระยะเวลาล็อกบัญชี (นาที)' },
@@ -4695,6 +4737,11 @@ function normalizeSetting_(key, value) {
       });
       if (!uniq.length) throw appError_('กรุณาเลือกวันทำงานอย่างน้อย 1 วัน', 'VALIDATION', { field: key });
       return uniq.sort().join(',');
+    case 'opturl': // เว้นว่าง = ไม่ใช้
+      v = cleanLine_(value, 200);
+      if (v === '') return '';
+      if (!/^https:\/\/[^\s"'<>]{4,190}$/.test(v)) throw appError_(rule.label + 'ต้องขึ้นต้นด้วย https:// (เช่น https://ชื่อผู้ใช้.github.io/shcheck/app/)', 'VALIDATION', { field: key });
+      return v;
     case 'optdate': // เว้นว่าง = ไม่ใช้
       if (v === '') return '';
       if (!isValidYmd_(v)) throw appError_(rule.label + 'ไม่ถูกต้อง (รูปแบบ ปี-เดือน-วัน)', 'VALIDATION', { field: key });

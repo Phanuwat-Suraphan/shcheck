@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<!--
+  หน้าเว็บของโรงเรียน — เปิดระบบลงเวลาเป็นเว็บปกติ (เช่น บน GitHub Pages)
+  ทำไม: หน้าเว็บของ Apps Script (ลิงก์ /exec) อยู่ในเฟรมของ Google ซึ่ง iPhone ล้างการจำการเข้าสู่ระบบทุกครั้งที่ปิด Safari
+        หน้านี้โหลดหน้าแอปเดียวกันจาก Apps Script แล้วแสดงในเว็บของโรงเรียนเอง → iPhone จำการเข้าสู่ระบบได้ตามปกติ
+  ตั้งค่า: ใส่ลิงก์ /exec ในไฟล์ config.js (ไฟล์นี้ไม่ต้องแก้)
+  ความปลอดภัย: โหลดได้เฉพาะลิงก์ script.google.com ที่ตั้งไว้ใน config.js เท่านั้น
+-->
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B2545">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="ลงเวลา">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>ระบบลงเวลาปฏิบัติงาน | โรงเรียนวัดเสาหิน</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <script src="config.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; }
+    body { font-family: 'Sarabun', -apple-system, 'Segoe UI', Tahoma, sans-serif; background: linear-gradient(160deg, #0B2545, #1E6091); color: #fff;
+      display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; box-sizing: border-box; }
+    .box { max-width: 420px; }
+    .logo { width: 72px; height: 72px; border-radius: 18px; margin: 0 auto 16px; display: block; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+    h1 { font-size: 1.25rem; margin: 0 0 4px; }
+    p { margin: 6px 0; opacity: .9; line-height: 1.6; }
+    .spin { width: 30px; height: 30px; border: 3px solid rgba(255, 255, 255, .3); border-top-color: #fff; border-radius: 50%; margin: 18px auto 0; animation: s 1s linear infinite; }
+    @keyframes s { to { transform: rotate(360deg); } }
+    .btn { display: inline-block; margin-top: 16px; padding: 12px 20px; border-radius: 12px; background: #fff; color: #0B2545; font-weight: 700; text-decoration: none; border: 0; font-size: 1rem; cursor: pointer; }
+    .link { display: block; margin-top: 12px; color: #BAE6FD; }
+    code { background: rgba(255, 255, 255, .15); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div class="box" id="ld">
+    <img class="logo" src="icon-180.png" alt="">
+    <h1>ระบบลงเวลาปฏิบัติงานออนไลน์</h1>
+    <p>โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่</p>
+    <div class="spin" id="ldSpin"></div>
+    <p id="ldText">กำลังเปิดระบบ...</p>
+  </div>
+  <script>
+  (function () {
+    var API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
+    var api = String(window.APP_API_URL || '').trim();
+    var box = document.getElementById('ld');
+    function fail(html, retry) {
+      document.getElementById('ldSpin').style.display = 'none';
+      document.getElementById('ldText').innerHTML = html;
+      if (retry) {
+        var b = document.createElement('button');
+        b.className = 'btn'; b.textContent = 'ลองใหม่';
+        b.onclick = function () { location.reload(); };
+        box.appendChild(b);
+        if (API_RE.test(api)) {
+          var a = document.createElement('a');
+          a.className = 'link'; a.href = api; a.textContent = 'หรือเปิดลิงก์เดิมของระบบ';
+          box.appendChild(a);
+        }
+      }
+    }
+    if (!API_RE.test(api)) {
+      fail('ยังไม่ได้ตั้งค่าลิงก์ระบบ — ผู้ดูแลระบบ: ใส่ลิงก์ที่ลงท้ายด้วย <code>/exec</code> ในไฟล์ <code>config.js</code> ข้างไฟล์นี้');
+      return;
+    }
+    fetch(api + '?shell=1', { redirect: 'follow', cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (x) {
+        if (!x || !x.ok || typeof x.html !== 'string' || x.html.indexOf('<head>') < 0) throw new Error('shell');
+        // หน้าแอปเรียกระบบผ่าน HTTPS (doPost) แทน google.script.run
+        var html = x.html.replace('<head>', '<head><script>window.APP_API_URL=' + JSON.stringify(api) + ';<\/script>' +
+          '<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png">' +
+          '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ลงเวลา">');
+        document.open();
+        document.write(html);
+        document.close();
+      })
+      .catch(function () {
+        fail('เชื่อมต่อระบบไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', true);
+      });
+  })();
+  </script>
+</body>
+</html>

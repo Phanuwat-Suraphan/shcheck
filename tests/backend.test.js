@@ -758,7 +758,7 @@ test('A03', 'ฟังก์ชันที่ Browser เรียกได้ 
   const injected = ['Date', 'Intl']; // global ที่ simulator ใส่ให้ ไม่ใช่โค้ดของระบบ
   const publicFns = Object.keys(c).filter(k => typeof c[k] === 'function' && !k.endsWith('_') && !injected.includes(k)).sort();
   assert.deepStrictEqual(publicFns, ['BenchmarkPasswordHashing', 'CreateFirstAdmin', 'DailyMaintenance', 'EmergencyResetAdmin',
-    'SetupSystem', 'api', 'bootstrap', 'doGet', 'firstRunSetup', 'getPublicConfig', 'include', 'login', 'register', 'requestPasswordReset',
+    'SetupSystem', 'api', 'bootstrap', 'doGet', 'doPost', 'firstRunSetup', 'getPublicConfig', 'include', 'login', 'register', 'requestPasswordReset',
     'resumeSession'].sort()); // bootstrap = เปิดแอปในคำขอเดียว (เรียก getPublicConfig/api/resumeSession ภายใน — ตรวจสิทธิ์เหมือนเดิม)
   assert.throws(() => sys.env.call('recordAttendance_'), /Private/);
 });
@@ -2045,6 +2045,40 @@ test('D01', 'ลบพิกัด GPS อัตโนมัติเมื่�
 });
 
 /* ================================================================== WEB / SECRETS */
+test('W06', 'หน้าเว็บของโรงเรียน: doPost เรียกได้เฉพาะฟังก์ชันเดียวกับ google.script.run (ฟังก์ชันผู้พัฒนา/ภายในถูกปฏิเสธ), doGet?shell=1 ส่งหน้าแอปเป็น JSON, ลิงก์หน้าเว็บของโรงเรียนต้องเป็น https และใช้แทนลิงก์ /exec ในการแชร์', () => {
+  const sys = newSystem();
+  const c = sys.env.context;
+  const post = (body) => JSON.parse(c.doPost({ postData: { contents: typeof body === 'string' ? body : JSON.stringify(body) } }).getContent());
+  const cfg = post({ fn: 'getPublicConfig', args: [] });
+  assert.ok(cfg.ok && cfg.result.ok && cfg.result.data.setupComplete, JSON.stringify(cfg).slice(0, 200));
+  ['SetupSystem', 'CreateFirstAdmin', 'EmergencyResetAdmin', 'DailyMaintenance', 'doGet', 'include', 'recordAttendance_', 'readAll_', 'constructor', '__proto__', 'toString']
+    .forEach(fn => assert.deepStrictEqual(post({ fn, args: [] }), { ok: false, error: 'คำขอไม่ถูกต้อง' }, fn));
+  assert.strictEqual(post('not json').ok, false);
+  assert.strictEqual(post({ args: [] }).ok, false);
+  // เข้าสู่ระบบ + เรียก api ผ่าน doPost ได้เหมือน google.script.run (ตรวจสิทธิ์ใน api เหมือนเดิม)
+  const lg = post({ fn: 'login', args: ['admin.saohin', ADMIN_PW2, { ua: 'school-page' }] });
+  assert.ok(lg.ok && lg.result.ok, JSON.stringify(lg).slice(0, 200));
+  const ov = post({ fn: 'api', args: [lg.result.data.token, 'admin.overview', {}] });
+  assert.ok(ov.ok && ov.result.ok);
+  assert.strictEqual(post({ fn: 'api', args: ['0'.repeat(64), 'admin.overview', {}] }).result.code, 'AUTH');
+  // หน้าแอปสำหรับหน้าเว็บของโรงเรียน
+  const sh = c.doGet({ parameter: { shell: '1' } });
+  assert.strictEqual(sh.getMimeType(), 'application/json');
+  const shell = JSON.parse(sh.getContent());
+  assert.ok(shell.ok && shell.version === c.APP.VERSION && shell.html.includes('<head>') && shell.html.includes('window.APP_META') && !shell.html.includes('<?'));
+  assert.ok(!/SPREADSHEET_ID|PASSWORD_PEPPER/.test(shell.html));
+  assert.ok(c.doGet({ parameter: {} }).getContent().includes('window.APP_META'), 'ลิงก์ /exec ปกติยังเป็นหน้าเว็บเหมือนเดิม');
+  // ตั้งค่าลิงก์หน้าเว็บของโรงเรียน
+  expectErr(sys.api(sys.admin, 'settings.save', { values: { PUBLIC_APP_URL: 'http://school.example/app/' } }), 'VALIDATION');
+  expectErr(sys.api(sys.admin, 'settings.save', { values: { PUBLIC_APP_URL: 'javascript:alert(1)' } }), 'VALIDATION');
+  let link = ok(sys.api(sys.admin, 'admin.appLink', {}));
+  assert.ok(/\/exec$/.test(link.url) && link.publicUrl === '');
+  ok(sys.api(sys.admin, 'settings.save', { values: { PUBLIC_APP_URL: 'https://school.example/shcheck/app/' } }));
+  link = ok(sys.api(sys.admin, 'admin.appLink', {}));
+  assert.deepStrictEqual([link.url, link.publicUrl, /\/exec$/.test(link.execUrl)], ['https://school.example/shcheck/app/', 'https://school.example/shcheck/app/', true]);
+  assert.strictEqual(ok(sys.env.call('getPublicConfig')).publicAppUrl, 'https://school.example/shcheck/app/');
+});
+
 test('W01', 'doGet: แสดงหน้าเว็บ, มี viewport สำหรับมือถือ, ไม่มี Spreadsheet ID/ข้อมูลลับในหน้าเว็บ', () => {
   const sys = newSystem();
   const out = sys.env.context.doGet({ parameter: {} });

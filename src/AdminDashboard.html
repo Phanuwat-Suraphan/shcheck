@@ -257,6 +257,7 @@
           <div class="field" style="margin-top:12px"><label for="shareUrl">ลิงก์ระบบ</label><input type="url" id="shareUrl" inputmode="url" spellcheck="false" autocomplete="off">
             <span class="hint">ระบบใส่ลิงก์ให้อัตโนมัติ ถ้าไม่ถูกต้องวางลิงก์ที่ลงท้ายด้วย /exec จากการ Deploy ได้</span></div>
           <div class="alert warning" id="shareUrlWarn" hidden><span class="ms">warning</span><div>ลิงก์ควรลงท้ายด้วย <b>/exec</b> (ลิงก์ /dev เปิดได้เฉพาะเจ้าของโปรเจกต์)</div></div>
+          <div class="alert info small" id="sharePublicNote" hidden style="margin-top:8px"><span class="ms">phone_iphone</span><div id="sharePublicText"></div></div>
           <div class="row" style="gap:8px;margin-top:10px">
             <button type="button" class="btn" id="sharePosterBtn"><span class="ms">print</span>พิมพ์ประกาศ QR (A4)</button>
             <button type="button" class="btn outline" id="shareCopyBtn"><span class="ms">content_copy</span>คัดลอกลิงก์</button>
@@ -418,6 +419,7 @@
             <div class="field" data-field="DIRECTOR_NAME"><label for="sDirName">ชื่อ-นามสกุลผู้อำนวยการ</label><input type="text" id="sDirName" name="DIRECTOR_NAME" maxlength="80" placeholder="เช่น นายสมชาย ใจดี"><span class="hint">พิมพ์ในช่องลงนามของใบลาและรายงาน (เว้นว่างได้)</span><span class="err"></span></div>
             <div class="field" data-field="DIRECTOR_POSITION"><label for="sDirPos">ตำแหน่งผู้ลงนาม</label><input type="text" id="sDirPos" name="DIRECTOR_POSITION" maxlength="100" placeholder="ผู้อำนวยการโรงเรียนวัดเสาหิน"><span class="err"></span></div>
           </div>
+          <div class="field" data-field="PUBLIC_APP_URL"><label for="sPublicUrl">ลิงก์หน้าเว็บของโรงเรียน (แนะนำเมื่อครูใช้ iPhone)</label><input type="url" id="sPublicUrl" name="PUBLIC_APP_URL" maxlength="200" inputmode="url" spellcheck="false" autocomplete="off" placeholder="เช่น https://ชื่อผู้ใช้.github.io/shcheck/app/"><span class="hint">หน้าเว็บที่เปิดระบบเป็นเว็บปกติ (ดูคู่มือผู้ดูแล: หน้าเว็บของโรงเรียน) — iPhone จำการเข้าสู่ระบบได้ · ใช้ใน QR/ข้อความ LINE แทนลิงก์ /exec · เว้นว่าง = ใช้ลิงก์เดิม</span><span class="err"></span></div>
           <div class="field" data-field="SCHOOL_AFFILIATION"><label for="sAffil">สังกัด</label><input type="text" id="sAffil" name="SCHOOL_AFFILIATION" maxlength="100" placeholder="เช่น สำนักงานเขตพื้นที่การศึกษาประถมศึกษาเชียงใหม่ เขต ..."><span class="hint">ต่อท้ายชื่อโรงเรียนในช่อง “สังกัด” ของใบลา</span><span class="err"></span></div>
         </div>
         <div class="set-group">
