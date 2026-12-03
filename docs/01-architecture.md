@@ -385,3 +385,7 @@ flowchart LR
 | ลงนามรับรองย้อนหลังหลายวัน (ลายเซ็นสแกน) | บัญชีลงเวลาที่พิมพ์: ลายเซ็นรับรองทุกหน้า |
 |---|---|
 | ![](screenshots/41-signoff-desktop.png) | ![](screenshots/42-signbook-signed-print.png) |
+
+| iPhone: สร้างไอคอนเข้าระบบอัตโนมัติ |
+|---|
+| ![](screenshots/43-iphone-icon-mobile.png) |

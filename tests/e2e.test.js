@@ -34,7 +34,7 @@ let browser, app, base;
 const pageErrors = [];
 
 async function newPage(o = {}) {
-  const ctx = await browser.newContext(Object.assign({}, o.desktop ? { viewport: { width: 1366, height: 900 }, deviceScaleFactor: 1 } : devices['Pixel 7'], {
+  const ctx = await browser.newContext(Object.assign({}, o.desktop ? { viewport: { width: 1366, height: 900 }, deviceScaleFactor: 1 } : devices[o.device || 'Pixel 7'], {
     geolocation: o.geo || INSIDE, permissions: ['geolocation'], locale: 'th-TH', timezoneId: 'Asia/Bangkok', acceptDownloads: true
   }));
   await ctx.route(/cdnjs\.cloudflare\.com/, r => r.fulfill({ status: 200, contentType: 'application/javascript', body: CHART_STUB }));
@@ -1384,6 +1384,59 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     await d.click('#repRunBtn');
     await d.waitForSelector('#repSignStatus:not([hidden])');
     assert.ok(/ลงนามแล้ว: .*ผู้รับรอง/.test(await d.textContent('#repSignStatus')), await d.textContent('#repSignStatus'));
+  });
+
+  await step('E49', 'iPhone: Safari ล้างการจำเครื่องเมื่อปิดแอป → หลังเข้าสู่ระบบระบบสร้าง "ไอคอนส่วนตัว" (ลิงก์มีรหัสเครื่อง) → เปิดจากไอคอนหลังข้อมูลถูกล้าง เข้าสู่ระบบอัตโนมัติ · ออกจากระบบแล้วไอคอนใช้ไม่ได้และลิงก์ถูกล้าง', async () => {
+    const RE = /[?&]d=([a-f0-9]{16}\.[a-f0-9]{64})/;
+    const ip = await newPage({ device: 'iPhone 13' });
+    assert.ok(await ip.isChecked('#rememberMe'), 'มือถือ: เลือกจำเครื่องไว้ให้');
+    await loginOk(ip, 'somsri.j', 'SomsriNew2026');
+    await ip.locator('.modal', { hasText: 'เพิ่มไอคอนเข้าระบบอัตโนมัติ' }).waitFor();
+    const iconUrl = ip.url();
+    const m = RE.exec(iconUrl);
+    assert.ok(m, 'ลิงก์ของหน้ามีรหัสเครื่อง: ' + iconUrl);
+    assert.strictEqual(m[1], await ip.evaluate(() => localStorage.getItem('wsh_device')));
+    await shot(ip, '43-iphone-icon-mobile.png');
+    await modalAction(ip, 'เพิ่มเสร็จแล้ว');
+    await toast(ip, /เปิดจากไอคอนบนหน้าจอโฮม/);
+    assert.ok(!RE.test(ip.url()), 'เพิ่มเสร็จแล้ว → ซ่อนรหัสออกจากลิงก์ของแท็บนี้');
+    // ปิด Safari = ข้อมูลในเฟรมถูกล้าง → เปิดจากไอคอน (ลิงก์ส่วนตัว) ในเบราว์เซอร์ใหม่ที่ไม่มีข้อมูลเดิม
+    await ip.context().close();
+    const again = await newPage({ device: 'iPhone 13', base: iconUrl });
+    await again.waitForSelector('#view-app:not([hidden])');
+    assert.strictEqual(await again.textContent('#homeName'), 'นางสาวสมศรี ใจดี');
+    assert.strictEqual(await again.locator('.modal').count(), 0, 'ไม่แสดงหน้าต้อนรับ/คำแนะนำซ้ำ');
+    await again.click('.tabnav [data-tab="account"]');
+    await again.waitForSelector('#accDeviceText');
+    assert.ok(/เปิดจากไอคอนส่วนตัว/.test(await again.textContent('#accDeviceText')), await again.textContent('#accDeviceText'));
+    assert.ok(RE.test(again.url()), 'เปิดจากไอคอน: ลิงก์ยังมีรหัส (โหลดหน้าใหม่แล้วยังเข้าได้)');
+    await again.reload();
+    await again.waitForSelector('#view-app:not([hidden])');
+    // ออกจากระบบ → ไอคอนนี้ใช้ไม่ได้อีก และลิงก์ถูกล้าง
+    await again.click('.tabnav [data-tab="account"]');
+    await again.click('#logoutBtn2');
+    await modalAction(again, 'ออกจากระบบ');
+    await again.waitForSelector('#view-login:not([hidden])');
+    assert.ok(!RE.test(again.url()), again.url());
+    await again.context().close();
+    const dead = await newPage({ device: 'iPhone 13', base: iconUrl });
+    await dead.waitForSelector('#loginAlert:not([hidden])');
+    assert.ok(/ไอคอนนี้เข้าสู่ระบบอัตโนมัติไม่ได้แล้ว/.test(await dead.textContent('#loginAlertText')));
+    assert.ok(!RE.test(dead.url()), 'ลิงก์ที่หมดอายุถูกล้างออก');
+    // เข้าสู่ระบบใหม่ → แนะนำให้สร้างไอคอนใหม่แทนไอคอนเดิม
+    await loginOk(dead, 'somsri.j', 'SomsriNew2026');
+    await dead.locator('.modal', { hasText: 'ไอคอนเดิมใช้ไม่ได้แล้ว' }).waitFor();
+    assert.ok(RE.test(dead.url()));
+    await dead.click('.modal [data-close]'); // ปิดด้วย ✕ ก็ลบรหัสออกจากลิงก์ของแท็บนี้
+    await dead.waitForFunction(() => !/[?&]d=/.test(location.href));
+    await dead.click('.tabnav [data-tab="account"]');
+    assert.ok(/สร้างไอคอนเข้าระบบอัตโนมัติ/.test(await dead.textContent('#accRememberBtn')) && await dead.isVisible('#accRememberBtn'));
+    await dead.context().close();
+    // Android (Chrome เก็บข้อมูลได้ตามปกติ): ไม่ใส่รหัสในลิงก์
+    const an = await newPage();
+    await loginOk(an, 'somsri.j', 'SomsriNew2026');
+    assert.ok(!RE.test(an.url()) && await an.locator('.modal', { hasText: 'เพิ่มไอคอนเข้าระบบอัตโนมัติ' }).count() === 0);
+    await an.context().close();
   });
 
   await step('E20', 'ไม่มี JavaScript error ในทุกหน้าที่ทดสอบ', async () => {

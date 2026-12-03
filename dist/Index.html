@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.20.0
+<!-- * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.21.0
  * ชุดติดตั้งแบบง่าย: ไฟล์ Index.html
  * ไฟล์นี้สร้างอัตโนมัติจากโฟลเดอร์ src/ ด้วย tools/build-bundle.js — แก้ไขที่ src/ แล้วสร้างใหม่ -->
 <html lang="th">
@@ -1510,6 +1510,57 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
     return S.resuming;
   }
   function setDevice(dev) { if (dev) local.set('wsh_device', dev); else local.del('wsh_device'); }
+  /*
+   * iPhone/iPad (ทุกเบราว์เซอร์ใช้ WebKit): หน้าเว็บของ Apps Script อยู่ในเฟรมของ Google จึงถูกนับเป็น "เว็บบุคคลที่สาม"
+   * Safari ล้าง localStorage ของเฟรมนี้เมื่อปิดแอป → การจำเครื่องหายทุกครั้ง
+   * วิธีแก้: ใส่รหัสเครื่องไว้ในลิงก์ของหน้า (?d=...) แล้วให้ผู้ใช้เพิ่มลิงก์นั้นเป็นไอคอนบนหน้าจอโฮม
+   * เปิดจากไอคอน = ได้รหัสเครื่องจากลิงก์ทุกครั้ง แม้ Safari ล้างข้อมูลไปแล้ว (รหัสเดียวกับที่ใช้จำเครื่อง: หมดอายุ/ยกเลิกเหมือนกัน)
+   */
+  var DEVICE_RE = /^[a-f0-9]{16}\.[a-f0-9]{64}$/;
+  function needsLinkDevice() { return isIOS(); }
+  /** อ่านพารามิเตอร์ของลิงก์หน้าเว็บ (d = รหัสเครื่อง, f = ขนาดตัวอักษร) → Promise<{d, f}> */
+  function readUrlParams() {
+    return new Promise(function (resolve) {
+      var done = false, fin = function (p) { if (!done) { done = true; resolve(p || {}); } };
+      try {
+        google.script.url.getLocation(function (loc) { fin(loc && loc.parameter ? loc.parameter : {}); });
+        setTimeout(fin, 1500);
+      } catch (e) { fin({}); }
+    });
+  }
+  /** ตั้ง/ลบรหัสเครื่องในลิงก์ของหน้า (ไม่โหลดหน้าใหม่) */
+  function setUrlDevice(dev) {
+    var p = {};
+    if (dev) { p.d = dev; var f = local.get('wsh_font'); if (f && f !== '1') p.f = f; }
+    try { google.script.history.replace(null, p, ''); } catch (e) { /* ignore */ }
+    S.urlDevice = dev || '';
+  }
+  /** สร้างไอคอนเข้าระบบอัตโนมัติ (iPhone): ทำให้ลิงก์ของหน้านี้มีรหัสเครื่อง แล้วแนะนำให้เพิ่มลงหน้าจอโฮม */
+  function startIconFlow(reason) {
+    var go = function (dev) {
+      setUrlDevice(dev);
+      modal({
+        title: 'เพิ่มไอคอนเข้าระบบอัตโนมัติ', icon: 'add_to_home_screen',
+        body: (reason ? '<p class="small">' + esc(reason) + '</p>' : '') +
+          '<p class="mb-0">iPhone/iPad ล้างการจำเครื่องเมื่อปิด Safari — ให้เพิ่ม <b>ไอคอนส่วนตัว</b> ไว้บนหน้าจอโฮม แล้วเปิดจากไอคอนนี้ทุกครั้ง ระบบจะเข้าสู่ระบบให้อัตโนมัติ</p>' +
+          '<ol class="howto"><li>แตะปุ่ม <b>แชร์</b> ' + icon('ios_share') + ' (Safari: ด้านล่างหรือบนของจอ · Chrome: มุมขวาบน)</li>' +
+          '<li>เลือก <b>เพิ่มไปยังหน้าจอโฮม</b> แล้วแตะ <b>เพิ่ม</b></li><li>กลับมาแตะ <b>เพิ่มเสร็จแล้ว</b></li></ol>' +
+          '<div class="alert warning small" style="margin:0">' + icon('lock') + '<div>ไอคอน/ลิงก์นี้เข้าระบบในชื่อของคุณได้ทันที <b>ห้ามส่งต่อให้ผู้อื่น</b> (แชร์ระบบให้เพื่อนครูใช้ QR ของโรงเรียน) · ถ้ามีไอคอนเก่าที่ใช้ไม่ได้แล้ว กดค้างที่ไอคอนเก่าแล้วลบออก · โทรศัพท์หาย: เข้าเว็บจากเครื่องอื่น → บัญชี → ออกจากระบบทุกเครื่อง</div></div>',
+        actions: [{ label: 'เพิ่มเสร็จแล้ว', icon: 'check', onClick: function () {
+          local.set('wsh_icon_made', '1'); local.set('wsh_tip_home', '1');
+          toast('ครั้งต่อไปเปิดจากไอคอนบนหน้าจอโฮม — เข้าสู่ระบบอัตโนมัติ', 'success', 6000);
+        } }],
+        onClose: function () { if (!S.fromIcon) setUrlDevice(''); renderDeviceBox(); renderHomeTip(); }
+      });
+    };
+    if (S.cfg && S.cfg.rememberDays === 0) { toast('ผู้ดูแลระบบปิดการจำการเข้าสู่ระบบไว้', 'warning'); return; }
+    var cur = local.get('wsh_device') || '';
+    if (DEVICE_RE.test(cur)) { go(cur); return; }
+    api('auth.rememberDevice', {}, { loadingText: 'กำลังเตรียมไอคอน...' }).then(function (r) {
+      setDevice(r.device); local.set('wsh_remember', '1');
+      go(r.device);
+    }).catch(function (e) { if (e.code !== 'AUTH') toast(e.message, 'error'); });
+  }
   /* ---------- ขนาดตัวอักษร (เก็บในเครื่องนี้) ---------- */
   var FONT_SCALES = ['1', '1.125', '1.25'];
   function applyFontScale(v) {
@@ -1813,6 +1864,13 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
   function boot() {
     bindStatic();
     bindFontScale();
+    readUrlParams().then(function (p) {
+      if (DEVICE_RE.test(String(p.d || ''))) { S.urlDevice = String(p.d); S.fromIcon = true; setDevice(S.urlDevice); }
+      if (p.f && FONT_SCALES.indexOf(String(p.f)) >= 0 && !local.get('wsh_font')) applyFontScale(String(p.f));
+      bootStart();
+    });
+  }
+  function bootStart() {
     var token = session.get('wsh_token') || '', dev = local.get('wsh_device') || '';
     $('#bootText').textContent = token || dev ? 'กำลังเปิดระบบ...' : 'กำลังเชื่อมต่อเซิร์ฟเวอร์...';
     // เปิดแอปในคำขอเดียว: ค่าระบบ + เข้าสู่ระบบอัตโนมัติ + ข้อมูลหน้าแรก (เดิมต้องรอ 3 รอบ)
@@ -1834,9 +1892,15 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
       }
       if (token) clearSession();
       if (dev && S.cfg.setupComplete) {
-        if (b.resume && b.resume.code === 'AUTH') local.del('wsh_device');
+        var fromIcon = !!S.fromIcon;
+        if (b.resume && b.resume.code === 'AUTH') {
+          local.del('wsh_device');
+          if (fromIcon) { setUrlDevice(''); S.fromIcon = false; S.iconExpired = true; }
+        }
         showLogin();
-        showLoginAlert(hasDevice() ? 'เชื่อมต่อไม่สำเร็จ กรุณาลองใหม่ หรือเข้าสู่ระบบด้วยรหัสผ่าน' : 'กรุณาเข้าสู่ระบบอีกครั้ง (การจำเครื่องนี้สิ้นสุดแล้ว)');
+        showLoginAlert(hasDevice() ? 'เชื่อมต่อไม่สำเร็จ กรุณาลองใหม่ หรือเข้าสู่ระบบด้วยรหัสผ่าน'
+          : (fromIcon ? 'ไอคอนนี้เข้าสู่ระบบอัตโนมัติไม่ได้แล้ว (ออกจากระบบ/เปลี่ยนรหัสผ่าน/ไม่ได้ใช้นาน) — เข้าสู่ระบบแล้วสร้างไอคอนใหม่'
+            : 'กรุณาเข้าสู่ระบบอีกครั้ง (การจำเครื่องนี้สิ้นสุดแล้ว)'));
         return;
       }
       showLogin();
@@ -1933,6 +1997,10 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
       S.token = res.data.token;
       session.set('wsh_token', S.token);
       enterApp(res.data);
+      if (remember && res.data.device && needsLinkDevice() && !(res.data.mustChangePassword || (res.data.user && res.data.user.mustChangePassword))) {
+        startIconFlow(S.iconExpired ? 'ไอคอนเดิมใช้ไม่ได้แล้ว — สร้างไอคอนใหม่แทน' : '');
+        S.iconExpired = false;
+      }
     }).catch(function (err) { setBtnLoading(btn, false); showLoginAlert(err.message); });
   }
 
@@ -2085,6 +2153,8 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
       if (!yes) return;
       var t = S.token;
       setDevice(null);
+      if (S.urlDevice) setUrlDevice('');
+      S.fromIcon = false;
       local.del('wsh_admin_ui');
       clearSession();
       showLogin();
@@ -2110,12 +2180,24 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
   function renderDeviceBox() {
     var on = hasDevice();
     var off = S.cfg && S.cfg.rememberDays === 0;
+    if (needsLinkDevice() && !off) {
+      // iPhone/iPad: การจำเครื่องอยู่ได้ถึงปิด Safari เท่านั้น → ใช้ไอคอนส่วนตัวแทน
+      var icon1 = !!S.fromIcon, made = local.get('wsh_icon_made') === '1';
+      $('#accDeviceIcon').textContent = icon1 ? 'verified_user' : 'add_to_home_screen';
+      $('#accDeviceText').textContent = icon1 ? 'เปิดจากไอคอนส่วนตัว — แตะไอคอนนี้แล้วเข้าสู่ระบบอัตโนมัติ (กด “ออกจากระบบ” = ไอคอนนี้ใช้ไม่ได้อีก)'
+        : (made ? 'สร้างไอคอนส่วนตัวแล้ว — ครั้งต่อไปเปิดจากไอคอนบนหน้าจอโฮม' : 'iPhone/iPad ล้างการจำเครื่องเมื่อปิด Safari — สร้างไอคอนส่วนตัวไว้บนหน้าจอโฮม จะเข้าสู่ระบบอัตโนมัติ');
+      $('#accRememberBtn').hidden = icon1;
+      $('#accRememberBtn').innerHTML = icon('add_to_home_screen') + (made ? 'สร้างไอคอนเข้าระบบอัตโนมัติอีกครั้ง' : 'สร้างไอคอนเข้าระบบอัตโนมัติ');
+      $('#accHomeIconBtn').hidden = true;
+      return;
+    }
     $('#accDeviceIcon').textContent = on ? 'verified_user' : 'smartphone';
     $('#accDeviceText').textContent = on ? 'จำการเข้าสู่ระบบไว้แล้ว — เปิดแอปแล้วใช้งานได้ทันที (กด “ออกจากระบบ” เพื่อเลิกจำ)'
       : (off ? 'ผู้ดูแลระบบปิดการจำการเข้าสู่ระบบไว้' : 'ยังไม่ได้จำ — ต้องใส่รหัสผ่านทุกครั้งที่เปิดแอป');
     $('#accRememberBtn').hidden = on || off;
   }
   function rememberThisDevice() {
+    if (needsLinkDevice()) { startIconFlow(); return; }
     api('auth.rememberDevice', {}, { loadingText: 'กำลังบันทึก...' }).then(function (r) {
       setDevice(r.device); local.set('wsh_remember', '1');
       if (S.user) local.set('wsh_user', S.user.username);
@@ -2127,12 +2209,13 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
     confirmDialog({ title: 'ออกจากระบบทุกเครื่อง', message: 'ใช้เมื่อโทรศัพท์หายหรือเคยเข้าระบบบนเครื่องผู้อื่น — ทุกเครื่อง (รวมเครื่องนี้) จะออกจากระบบและเลิกจำการเข้าสู่ระบบ', confirmText: 'ออกจากระบบทุกเครื่อง', danger: true, icon: 'devices' }).then(function (yes) {
       if (!yes) return;
       api('auth.logoutAll', {}, { loadingText: 'กำลังออกจากระบบ...' }).then(function (r) {
-        setDevice(null); clearSession(); showLogin(); toast(r.message, 'success', 5000);
+        setDevice(null); if (S.urlDevice) setUrlDevice(''); S.fromIcon = false; clearSession(); showLogin(); toast(r.message, 'success', 5000);
       }).catch(function (e) { if (e.code !== 'AUTH') toast(e.message, 'error'); });
     });
   }
   function isIOS() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   function openHomeIconGuide() {
+    if (needsLinkDevice() && S.user && !(S.cfg && S.cfg.rememberDays === 0)) { startIconFlow(); return; }
     var ios = isIOS();
     var steps = ios
       ? ['เปิดลิงก์ระบบด้วย <b>Safari</b>', 'แตะปุ่ม <b>แชร์</b> ' + icon('ios_share') + ' (ด้านล่างหรือด้านบนของจอ)', 'เลือก <b>เพิ่มไปยังหน้าจอโฮม</b> แล้วแตะ <b>เพิ่ม</b>']
@@ -2152,7 +2235,7 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
     if (!el) return;
     var touch = false;
     try { touch = window.matchMedia('(pointer: coarse)').matches; } catch (e) { /* ignore */ }
-    el.hidden = !touch || local.get('wsh_tip_home') === '1';
+    el.hidden = !touch || local.get('wsh_tip_home') === '1' || !!S.fromIcon;
   }
 
   /* ---------- Register ---------- */
@@ -2360,6 +2443,7 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
     if (S.welcomeChecked || !S.user || S.tab !== 'home' || $('#view-app').hidden) return;
     S.welcomeChecked = true;
     if (local.get('wsh_welcome_v1') === '1') return;
+    if (S.fromIcon || (S.dash && S.dash.recent && S.dash.recent.some(function (d) { return d.checkIn; }))) { local.set('wsh_welcome_v1', '1'); return; }
     var touch = false;
     try { touch = window.matchMedia('(pointer: coarse)').matches; } catch (e) { touch = false; }
     if (!touch || $('#modalHost').children.length) { if (!touch) local.set('wsh_welcome_v1', '1'); return; }
@@ -2373,7 +2457,7 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
       body: '<p class="mb-0">ทำ 3 อย่างนี้ครั้งเดียว แล้วลงเวลาได้สะดวกทุกวัน</p>' +
         step(1, 'my_location', 'ทดสอบตำแหน่ง GPS ที่โรงเรียน', 'กดแล้วอนุญาตให้ใช้ตำแหน่ง', '<button type="button" class="btn outline sm" data-wel="gps">' + icon('near_me') + 'ตรวจตำแหน่ง</button>') +
         step(2, 'bookmark_added', 'จำการเข้าสู่ระบบบนเครื่องนี้', 'ครั้งหน้าไม่ต้องใส่รหัสผ่าน (โทรศัพท์ส่วนตัว)',
-          remembered ? '<span class="badge success">' + icon('check') + 'จำแล้ว</span>' : '<button type="button" class="btn outline sm" data-wel="remember">' + icon('bookmark_add') + 'จำเครื่องนี้</button>') +
+          remembered && !needsLinkDevice() ? '<span class="badge success">' + icon('check') + 'จำแล้ว</span>' : '<button type="button" class="btn outline sm" data-wel="remember">' + icon('bookmark_add') + 'จำเครื่องนี้</button>') +
         step(3, 'add_to_home_screen', 'เพิ่มไอคอนบนหน้าจอ', 'เปิดลงเวลาได้ในแตะเดียว', '<button type="button" class="btn outline sm" data-wel="icon">' + icon('add_to_home_screen') + 'ดูวิธี</button>'),
       onClose: done,
       onOpen: function (root, close) {

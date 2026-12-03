@@ -29,7 +29,24 @@ const SHIM = `<script>
       };
     } });
   }
-  window.google = { script: { run: runner(null, null) } };
+  function params() {
+    var p = {}, ps = {};
+    new URLSearchParams(location.search).forEach(function (v, k) { if (!(k in p)) p[k] = v; (ps[k] = ps[k] || []).push(v); });
+    return { parameter: p, parameters: ps };
+  }
+  window.google = { script: {
+    run: runner(null, null),
+    url: { getLocation: function (cb) { var x = params(); setTimeout(function () { cb({ hash: location.hash.replace(/^#/, ''), parameter: x.parameter, parameters: x.parameters }); }, 0); } },
+    history: {
+      replace: function (state, p, hash) {
+        var q = p === null || p === undefined ? location.search : (Object.keys(p).length ? '?' + new URLSearchParams(p).toString() : '');
+        var h = hash === null || hash === undefined ? location.hash : (hash ? '#' + hash : '');
+        window.history.replaceState(state, '', location.pathname + q + h);
+      },
+      push: function (state, p, hash) { this.replace(state, p, hash); },
+      setChangeHandler: function () {}
+    }
+  } };
 })();
 </script>`;
 
