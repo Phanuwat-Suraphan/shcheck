@@ -36,7 +36,7 @@ const pageErrors = [];
 async function newPage(o = {}) {
   const ctx = await browser.newContext(Object.assign({}, o.desktop ? { viewport: { width: 1366, height: 900 }, deviceScaleFactor: 1 } : devices[o.device || 'Pixel 7'], {
     geolocation: o.geo || INSIDE, permissions: ['geolocation'], locale: 'th-TH', timezoneId: 'Asia/Bangkok', acceptDownloads: true
-  }));
+  }, o.ua ? { userAgent: o.ua } : {}));
   await ctx.route(/cdnjs\.cloudflare\.com/, r => r.fulfill({ status: 200, contentType: 'application/javascript', body: CHART_STUB }));
   await ctx.route(/fonts\.googleapis\.com|fonts\.gstatic\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body: ICON_PLACEHOLDER_CSS }));
   await ctx.addInitScript(() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; });
@@ -620,10 +620,13 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     await shot(easy, '16-large-text-mobile.png');
     assert.ok(await easy.isVisible('#homeTip'));
     await easy.click('#homeTipBtn');
-    await easy.locator('.modal', { hasText: 'เพิ่มไอคอนไว้บนหน้าจอ' }).waitFor();
+    // มือถือที่เข้าสู่ระบบอยู่: ได้ "ไอคอนส่วนตัว" ที่เข้าระบบเองได้ (ลิงก์มีรหัสเครื่องระหว่างเพิ่มไอคอน)
+    await easy.locator('.modal', { hasText: 'เพิ่มไอคอนเข้าระบบอัตโนมัติ' }).waitFor();
     assert.ok(/เพิ่มลงในหน้าจอหลัก/.test(await easy.textContent('.modal .howto')));
-    await modalAction(easy, 'เข้าใจแล้ว');
+    assert.ok(/[?&]d=[a-f0-9]{16}\./.test(easy.url()), easy.url());
+    await modalAction(easy, 'เพิ่มเสร็จแล้ว');
     await easy.waitForSelector('#homeTip', { state: 'hidden' });
+    await easy.waitForFunction(() => !/[?&]d=/.test(location.href));
     await easy.click('#userTabs [data-tab="account"]');
     await easy.click('#fontSizeSeg [data-val="1"]');
     await easy.click('#logoutBtn2');
@@ -680,7 +683,10 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     const modules = await adm.evaluate(u => window.WshQR.encode(u).modules, url);
     assert.strictEqual(decodeQR(modules).text, url, 'QR Code ในหน้าเว็บถอดรหัสได้ลิงก์ระบบ');
     const msg = await adm.inputValue('#shareMsg');
-    ['ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน', url, 'จำการเข้าสู่ระบบบนเครื่องนี้', 'ลืมรหัสผ่าน'].forEach(t => assert.ok(msg.includes(t), t));
+    ['ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน', url + '?openExternalBrowser=1', 'จำการเข้าสู่ระบบบนเครื่องนี้', 'ลืมรหัสผ่าน'].forEach(t => assert.ok(msg.includes(t), t));
+    // QR ที่แสดง = ลิงก์ + openExternalBrowser=1 (สแกนด้วย LINE แล้วเปิดใน Safari/Chrome ซึ่งจำการเข้าสู่ระบบได้)
+    assert.ok(await adm.evaluate(u => { const t = document.createElement('div'); t.innerHTML = window.WshQR.svg(u + '?openExternalBrowser=1'); return t.innerHTML === document.querySelector('#shareQr').innerHTML; }, url), 'QR มี openExternalBrowser=1');
+    assert.strictEqual(decodeQR(await adm.evaluate(u => window.WshQR.encode(u + '?openExternalBrowser=1').modules, url)).text, url + '?openExternalBrowser=1');
     await adm.click('#shareMsgCopyBtn');
     await toast(adm, /คัดลอก/);
     await adm.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.remove()));
@@ -1390,6 +1396,7 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     const RE = /[?&]d=([a-f0-9]{16}\.[a-f0-9]{64})/;
     const ip = await newPage({ device: 'iPhone 13' });
     assert.ok(await ip.isChecked('#rememberMe'), 'มือถือ: เลือกจำเครื่องไว้ให้');
+    assert.ok(await ip.isVisible('#loginEnvNote') && /iPhone\/iPad ลืมการเข้าสู่ระบบ/.test(await ip.textContent('#loginEnvText')), 'หน้าเข้าสู่ระบบบอกสาเหตุบน iPhone');
     await loginOk(ip, 'somsri.j', 'SomsriNew2026');
     await ip.locator('.modal', { hasText: 'เพิ่มไอคอนเข้าระบบอัตโนมัติ' }).waitFor();
     const iconUrl = ip.url();
@@ -1437,6 +1444,50 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     await loginOk(an, 'somsri.j', 'SomsriNew2026');
     assert.ok(!RE.test(an.url()) && await an.locator('.modal', { hasText: 'เพิ่มไอคอนเข้าระบบอัตโนมัติ' }).count() === 0);
     await an.context().close();
+  });
+
+  await step('E50', 'ต้องลงชื่อใหม่ทุกครั้ง: เปิดผ่าน LINE → บอกให้เปิดใน Safari/Chrome · เบราว์เซอร์ที่ไม่ให้เก็บข้อมูล → ใช้ไอคอนส่วนตัว (เปิดใหม่เข้าระบบเอง) · Android สร้างไอคอนส่วนตัวได้ และลิงก์ถูกล้างทันทีเมื่อเครื่องเก็บข้อมูลได้', async () => {
+    const RE = /[?&]d=([a-f0-9]{16}\.[a-f0-9]{64})/;
+    // 1) เบราว์เซอร์ในแอป LINE
+    const ln = await newPage({ ua: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 Line/14.6.1/IAB' });
+    await ln.waitForSelector('#loginEnvNote:not([hidden])');
+    assert.ok(/กำลังเปิดผ่านแอป LINE/.test(await ln.textContent('#loginEnvText')) && /เปิดในเบราว์เซอร์/.test(await ln.textContent('#loginEnvText')));
+    await shot(ln, '44-line-login-note-mobile.png');
+    await ln.context().close();
+    // 2) เบราว์เซอร์ที่บล็อกข้อมูลของเว็บที่ฝังอยู่ (เช่น บล็อกคุกกี้ของบุคคลที่สาม): localStorage/sessionStorage ใช้ไม่ได้
+    const block = () => { ['localStorage', 'sessionStorage'].forEach(k => Object.defineProperty(window, k, { configurable: true, get() { throw new DOMException('Access is denied for this document.', 'SecurityError'); } })); };
+    const bl = await newPage({ init: block });
+    assert.ok(/เบราว์เซอร์นี้ไม่ให้เว็บจำการเข้าสู่ระบบ/.test(await bl.textContent('#loginEnvText')) && await bl.isVisible('#loginEnvNote'));
+    await loginOk(bl, 'somsri.j', 'SomsriNew2026');
+    await bl.locator('.modal', { hasText: 'เพิ่มไอคอนเข้าระบบอัตโนมัติ' }).waitFor();
+    assert.ok(/เพิ่มลงในหน้าจอหลัก/.test(await bl.textContent('.modal')), 'ขั้นตอนของ Android');
+    const blUrl = bl.url();
+    assert.ok(RE.test(blUrl), blUrl);
+    await modalAction(bl, 'เพิ่มเสร็จแล้ว');
+    await bl.context().close();
+    const bl2 = await newPage({ init: block, base: blUrl });
+    await bl2.waitForSelector('#view-app:not([hidden])');
+    assert.ok(RE.test(bl2.url()), 'เก็บข้อมูลไม่ได้ → คงรหัสไว้ในลิงก์ (โหลดหน้าใหม่ยังเข้าได้)');
+    await bl2.reload();
+    await bl2.waitForSelector('#view-app:not([hidden])');
+    await bl2.context().close();
+    // 3) Android ปกติ: บัญชี → เพิ่มไอคอนบนหน้าจอ = ไอคอนส่วนตัว · เปิดจากไอคอนแม้ข้อมูลในเครื่องหาย (เช่น หลังอัปเดตระบบ) → เข้าเองและล้างรหัสออกจากลิงก์
+    const an = await newPage();
+    assert.ok(await an.isHidden('#loginEnvNote'), 'Chrome ปกติไม่มีคำเตือน');
+    await loginOk(an, 'somsri.j', 'SomsriNew2026');
+    await an.click('.tabnav [data-tab="account"]');
+    await an.click('#accHomeIconBtn');
+    await an.locator('.modal', { hasText: 'เพิ่มไอคอนเข้าระบบอัตโนมัติ' }).waitFor();
+    const anUrl = an.url();
+    assert.ok(RE.test(anUrl), anUrl);
+    await modalAction(an, 'เพิ่มเสร็จแล้ว');
+    await an.waitForFunction(() => !/[?&]d=/.test(location.href));
+    await an.context().close();
+    const an2 = await newPage({ base: anUrl });
+    await an2.waitForSelector('#view-app:not([hidden])');
+    await an2.waitForFunction(() => !/[?&]d=/.test(location.href));
+    assert.ok(/^[a-f0-9]{16}\./.test(await an2.evaluate(() => localStorage.getItem('wsh_device')) || ''), 'เก็บรหัสไว้ในเครื่องแทน');
+    await an2.context().close();
   });
 
   await step('E20', 'ไม่มี JavaScript error ในทุกหน้าที่ทดสอบ', async () => {

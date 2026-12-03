@@ -386,6 +386,6 @@ flowchart LR
 |---|---|
 | ![](screenshots/41-signoff-desktop.png) | ![](screenshots/42-signbook-signed-print.png) |
 
-| iPhone: สร้างไอคอนเข้าระบบอัตโนมัติ |
-|---|
-| ![](screenshots/43-iphone-icon-mobile.png) |
+| iPhone: สร้างไอคอนเข้าระบบอัตโนมัติ | เปิดผ่าน LINE: หน้าเข้าสู่ระบบบอกให้เปิดใน Safari/Chrome |
+|---|---|
+| ![](screenshots/43-iphone-icon-mobile.png) | ![](screenshots/44-line-login-note-mobile.png) |

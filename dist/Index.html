@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.21.0
+<!-- * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.22.0
  * ชุดติดตั้งแบบง่าย: ไฟล์ Index.html
  * ไฟล์นี้สร้างอัตโนมัติจากโฟลเดอร์ src/ ด้วย tools/build-bundle.js — แก้ไขที่ src/ แล้วสร้างใหม่ -->
 <html lang="th">
@@ -748,6 +748,7 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
           <button type="button" class="link-btn" id="forgotBtn">ลืมรหัสผ่าน?</button>
         </div>
         <p class="tiny muted" id="rememberHint" style="margin:0 0 16px">ครั้งต่อไปเปิดแอปแล้วใช้งานได้ทันที ไม่ต้องใส่รหัสผ่าน · ไม่ควรเลือกบนเครื่องที่ใช้ร่วมกับผู้อื่น</p>
+        <div class="alert warning small" id="loginEnvNote" hidden style="margin:0 0 16px"><span class="ms">info</span><div id="loginEnvText"></div></div>
         <button type="submit" class="btn lg block" id="loginBtn"><span class="ms">login</span>เข้าสู่ระบบ</button>
       </form>
 
@@ -1517,7 +1518,28 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
    * เปิดจากไอคอน = ได้รหัสเครื่องจากลิงก์ทุกครั้ง แม้ Safari ล้างข้อมูลไปแล้ว (รหัสเดียวกับที่ใช้จำเครื่อง: หมดอายุ/ยกเลิกเหมือนกัน)
    */
   var DEVICE_RE = /^[a-f0-9]{16}\.[a-f0-9]{64}$/;
-  function needsLinkDevice() { return isIOS(); }
+  /** เบราว์เซอร์อนุญาตให้เฟรมนี้เก็บข้อมูลไหม (บล็อกคุกกี้ของบุคคลที่สาม/บางเบราว์เซอร์ = ไม่ได้) */
+  function storageWorks() {
+    if (S.storageOk === undefined) {
+      try { window.localStorage.setItem('wsh_probe', '1'); S.storageOk = window.localStorage.getItem('wsh_probe') === '1'; window.localStorage.removeItem('wsh_probe'); }
+      catch (e) { S.storageOk = false; }
+    }
+    return S.storageOk;
+  }
+  /** เปิดผ่านเบราว์เซอร์ในแอป (LINE/Facebook/Instagram) → ชื่อแอป */
+  function inAppBrowser() {
+    var ua = navigator.userAgent;
+    if (/\bLine\//i.test(ua)) return 'LINE';
+    if (/FBAN|FBAV|FB_IAB|Messenger/i.test(ua)) return 'Facebook';
+    if (/Instagram/i.test(ua)) return 'Instagram';
+    if (/KAKAOTALK/i.test(ua)) return 'KakaoTalk';
+    if (/MicroMessenger/i.test(ua)) return 'WeChat';
+    return '';
+  }
+  function isMacSafari() { var ua = navigator.userAgent; return /Macintosh/.test(ua) && /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/.test(ua) && !isIOS(); }
+  function isTouch() { try { return window.matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } }
+  /** เครื่องนี้จำการเข้าสู่ระบบข้ามวันไม่ได้ → ต้องใช้ไอคอน/บุ๊กมาร์กส่วนตัว (รหัสอยู่ในลิงก์) */
+  function needsLinkDevice() { return isIOS() || isMacSafari() || !storageWorks(); }
   /** อ่านพารามิเตอร์ของลิงก์หน้าเว็บ (d = รหัสเครื่อง, f = ขนาดตัวอักษร) → Promise<{d, f}> */
   function readUrlParams() {
     return new Promise(function (resolve) {
@@ -1539,16 +1561,24 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
   function startIconFlow(reason) {
     var go = function (dev) {
       setUrlDevice(dev);
+      var ios = isIOS(), mac = isMacSafari(), desk = !ios && !isTouch();
+      var why = ios ? 'iPhone/iPad ล้างการจำเครื่องเมื่อปิด Safari — '
+        : (mac ? 'Safari บน Mac ล้างการจำเครื่องเมื่อปิด Safari — '
+          : (!storageWorks() ? 'เบราว์เซอร์นี้ไม่ให้เว็บจำการเข้าสู่ระบบ — ' : 'ไอคอนนี้เข้าสู่ระบบให้เสมอ แม้เบราว์เซอร์ล้างข้อมูลหรือระบบเพิ่งอัปเดต — '));
+      var steps = ios
+        ? ['แตะปุ่ม <b>แชร์</b> ' + icon('ios_share') + ' (Safari: ด้านล่างหรือบนของจอ · Chrome: มุมขวาบน)', 'เลือก <b>เพิ่มไปยังหน้าจอโฮม</b> แล้วแตะ <b>เพิ่ม</b>']
+        : (desk ? ['กด <b>' + (mac ? '⌘D' : 'Ctrl+D') + '</b> เพื่อบุ๊กมาร์กหน้านี้' + (mac ? ' (หรือเมนู <b>ไฟล์ → เพิ่มลงใน Dock</b>)' : ''), 'ครั้งต่อไปเปิดจากบุ๊กมาร์กนี้']
+          : ['แตะเมนู <b>⋮</b> ' + icon('more_vert') + ' มุมขวาบนของ Chrome', 'เลือก <b>เพิ่มลงในหน้าจอหลัก</b> แล้วแตะ <b>เพิ่ม</b>']);
+      steps.push('กลับมาแตะ <b>เพิ่มเสร็จแล้ว</b>');
       modal({
-        title: 'เพิ่มไอคอนเข้าระบบอัตโนมัติ', icon: 'add_to_home_screen',
+        title: desk ? 'บุ๊กมาร์กเข้าระบบอัตโนมัติ' : 'เพิ่มไอคอนเข้าระบบอัตโนมัติ', icon: desk ? 'bookmark_add' : 'add_to_home_screen',
         body: (reason ? '<p class="small">' + esc(reason) + '</p>' : '') +
-          '<p class="mb-0">iPhone/iPad ล้างการจำเครื่องเมื่อปิด Safari — ให้เพิ่ม <b>ไอคอนส่วนตัว</b> ไว้บนหน้าจอโฮม แล้วเปิดจากไอคอนนี้ทุกครั้ง ระบบจะเข้าสู่ระบบให้อัตโนมัติ</p>' +
-          '<ol class="howto"><li>แตะปุ่ม <b>แชร์</b> ' + icon('ios_share') + ' (Safari: ด้านล่างหรือบนของจอ · Chrome: มุมขวาบน)</li>' +
-          '<li>เลือก <b>เพิ่มไปยังหน้าจอโฮม</b> แล้วแตะ <b>เพิ่ม</b></li><li>กลับมาแตะ <b>เพิ่มเสร็จแล้ว</b></li></ol>' +
+          '<p class="mb-0">' + why + 'ให้เพิ่ม <b>' + (desk ? 'บุ๊กมาร์กส่วนตัว' : 'ไอคอนส่วนตัว') + '</b> แล้วเปิดจาก' + (desk ? 'บุ๊กมาร์ก' : 'ไอคอน') + 'นี้ทุกครั้ง ระบบจะเข้าสู่ระบบให้อัตโนมัติ</p>' +
+          '<ol class="howto">' + steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ol>' +
           '<div class="alert warning small" style="margin:0">' + icon('lock') + '<div>ไอคอน/ลิงก์นี้เข้าระบบในชื่อของคุณได้ทันที <b>ห้ามส่งต่อให้ผู้อื่น</b> (แชร์ระบบให้เพื่อนครูใช้ QR ของโรงเรียน) · ถ้ามีไอคอนเก่าที่ใช้ไม่ได้แล้ว กดค้างที่ไอคอนเก่าแล้วลบออก · โทรศัพท์หาย: เข้าเว็บจากเครื่องอื่น → บัญชี → ออกจากระบบทุกเครื่อง</div></div>',
         actions: [{ label: 'เพิ่มเสร็จแล้ว', icon: 'check', onClick: function () {
           local.set('wsh_icon_made', '1'); local.set('wsh_tip_home', '1');
-          toast('ครั้งต่อไปเปิดจากไอคอนบนหน้าจอโฮม — เข้าสู่ระบบอัตโนมัติ', 'success', 6000);
+          toast(desk ? 'ครั้งต่อไปเปิดจากบุ๊กมาร์กนี้ — เข้าสู่ระบบอัตโนมัติ' : 'ครั้งต่อไปเปิดจากไอคอนบนหน้าจอโฮม — เข้าสู่ระบบอัตโนมัติ', 'success', 6000);
         } }],
         onClose: function () { if (!S.fromIcon) setUrlDevice(''); renderDeviceBox(); renderHomeTip(); }
       });
@@ -1865,7 +1895,10 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
     bindStatic();
     bindFontScale();
     readUrlParams().then(function (p) {
-      if (DEVICE_RE.test(String(p.d || ''))) { S.urlDevice = String(p.d); S.fromIcon = true; setDevice(S.urlDevice); }
+      if (DEVICE_RE.test(String(p.d || ''))) {
+        S.urlDevice = String(p.d); S.fromIcon = true; setDevice(S.urlDevice);
+        if (!needsLinkDevice()) setUrlDevice(''); // เก็บในเครื่องได้ → ไม่ต้องคารหัสไว้ในแถบลิงก์ (กันส่งลิงก์ต่อโดยไม่ตั้งใจ)
+      }
       if (p.f && FONT_SCALES.indexOf(String(p.f)) >= 0 && !local.get('wsh_font')) applyFontScale(String(p.f));
       bootStart();
     });
@@ -1916,8 +1949,24 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
     $('#rememberMe').checked = rememberDefault();
     $('#rememberHint').hidden = S.cfg && S.cfg.rememberDays === 0;
     $('#rememberMe').closest('label').hidden = S.cfg && S.cfg.rememberDays === 0;
+    renderLoginEnvNote();
     showView('login');
     focusSoon(remembered ? $('#loginPassword') : $('#loginUsername'), $('#view-login'));
+  }
+  /** ทำไมเครื่อง/เบราว์เซอร์นี้ต้องลงชื่อใหม่ทุกครั้ง และต้องทำอย่างไร */
+  function loginEnvNote() {
+    var app = inAppBrowser();
+    if (app) return 'กำลังเปิดผ่านแอป <b>' + app + '</b> — ' + app + ' ไม่จำการเข้าสู่ระบบ (ต้องลงชื่อใหม่ทุกครั้ง) และตำแหน่ง GPS อาจไม่แม่น: แตะเมนู <b>⋯</b> หรือ <b>⋮</b> แล้วเลือก <b>เปิดในเบราว์เซอร์</b> (Safari/Chrome)';
+    if (S.cfg && S.cfg.rememberDays === 0) return '';
+    if (isIOS()) return '<b>iPhone/iPad ลืมการเข้าสู่ระบบทุกครั้งที่ปิด Safari</b> — ถ้าเปิดจากลิงก์หรือไอคอนธรรมดาจะต้องลงชื่อใหม่ทุกครั้ง: เข้าสู่ระบบครั้งนี้ (ติ๊กจำการเข้าสู่ระบบ) แล้วทำตามหน้าต่าง <b>เพิ่มไอคอนเข้าระบบอัตโนมัติ</b> จากนั้นเปิดจากไอคอนนั้นทุกครั้ง';
+    if (isMacSafari()) return '<b>Safari บน Mac ลืมการเข้าสู่ระบบเมื่อปิด Safari</b> — ติ๊กจำการเข้าสู่ระบบ แล้วทำตามหน้าต่าง <b>บุ๊กมาร์กเข้าระบบอัตโนมัติ</b> (หรือใช้ Chrome)';
+    if (!storageWorks()) return '<b>เบราว์เซอร์นี้ไม่ให้เว็บจำการเข้าสู่ระบบ</b> (เช่น บล็อกคุกกี้ของบุคคลที่สาม หรือโหมดไม่ระบุตัวตน) — ติ๊กจำการเข้าสู่ระบบ แล้วทำตามหน้าต่าง <b>เพิ่มไอคอน/บุ๊กมาร์กเข้าระบบอัตโนมัติ</b>';
+    return '';
+  }
+  function renderLoginEnvNote() {
+    var html = loginEnvNote();
+    $('#loginEnvNote').hidden = !html;
+    $('#loginEnvText').innerHTML = html;
   }
   function showLoginAlert(msg) { $('#loginAlertText').textContent = msg; $('#loginAlert').hidden = !msg; }
 
@@ -2181,11 +2230,12 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
     var on = hasDevice();
     var off = S.cfg && S.cfg.rememberDays === 0;
     if (needsLinkDevice() && !off) {
-      // iPhone/iPad: การจำเครื่องอยู่ได้ถึงปิด Safari เท่านั้น → ใช้ไอคอนส่วนตัวแทน
+      // iPhone/iPad/Safari บน Mac/เบราว์เซอร์ที่ไม่ให้เก็บข้อมูล: การจำเครื่องอยู่ได้ถึงปิดเบราว์เซอร์เท่านั้น → ใช้ไอคอน/บุ๊กมาร์กส่วนตัวแทน
       var icon1 = !!S.fromIcon, made = local.get('wsh_icon_made') === '1';
       $('#accDeviceIcon').textContent = icon1 ? 'verified_user' : 'add_to_home_screen';
       $('#accDeviceText').textContent = icon1 ? 'เปิดจากไอคอนส่วนตัว — แตะไอคอนนี้แล้วเข้าสู่ระบบอัตโนมัติ (กด “ออกจากระบบ” = ไอคอนนี้ใช้ไม่ได้อีก)'
-        : (made ? 'สร้างไอคอนส่วนตัวแล้ว — ครั้งต่อไปเปิดจากไอคอนบนหน้าจอโฮม' : 'iPhone/iPad ล้างการจำเครื่องเมื่อปิด Safari — สร้างไอคอนส่วนตัวไว้บนหน้าจอโฮม จะเข้าสู่ระบบอัตโนมัติ');
+        : (made ? 'สร้างไอคอนส่วนตัวแล้ว — ครั้งต่อไปเปิดจากไอคอน/บุ๊กมาร์กนั้น'
+          : (isIOS() ? 'iPhone/iPad ล้างการจำเครื่องเมื่อปิด Safari' : (isMacSafari() ? 'Safari บน Mac ล้างการจำเครื่องเมื่อปิด Safari' : 'เบราว์เซอร์นี้ไม่ให้เว็บจำการเข้าสู่ระบบ')) + ' — สร้างไอคอน/บุ๊กมาร์กส่วนตัว จะเข้าสู่ระบบอัตโนมัติ');
       $('#accRememberBtn').hidden = icon1;
       $('#accRememberBtn').innerHTML = icon('add_to_home_screen') + (made ? 'สร้างไอคอนเข้าระบบอัตโนมัติอีกครั้ง' : 'สร้างไอคอนเข้าระบบอัตโนมัติ');
       $('#accHomeIconBtn').hidden = true;
@@ -2215,7 +2265,7 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
   }
   function isIOS() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   function openHomeIconGuide() {
-    if (needsLinkDevice() && S.user && !(S.cfg && S.cfg.rememberDays === 0)) { startIconFlow(); return; }
+    if (S.user && !(S.cfg && S.cfg.rememberDays === 0) && (needsLinkDevice() || isTouch())) { startIconFlow(); return; }
     var ios = isIOS();
     var steps = ios
       ? ['เปิดลิงก์ระบบด้วย <b>Safari</b>', 'แตะปุ่ม <b>แชร์</b> ' + icon('ios_share') + ' (ด้านล่างหรือด้านบนของจอ)', 'เลือก <b>เพิ่มไปยังหน้าจอโฮม</b> แล้วแตะ <b>เพิ่ม</b>']
@@ -2659,8 +2709,6 @@ ol.howto .ms { font-size: 18px; vertical-align: -3px; color: var(--navy-700); }
   }
 
   /* ---------- GPS ---------- */
-  function inAppBrowser() { return /Line\/|FBAN|FBAV|Instagram|KAKAOTALK|MicroMessenger/i.test(navigator.userAgent); }
-
   function updateGpsPermission() {
     var setStatus = function (cls, ic, text, sub) {
       var i = $('#gpsIcon'); i.className = 'gps-pulse ' + cls; i.innerHTML = icon(ic);

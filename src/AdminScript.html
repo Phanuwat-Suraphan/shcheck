@@ -1715,13 +1715,15 @@ window.Admin = (function () {
     });
   }
   function validLink(u) { return /^https:\/\/\S+$/.test(u || '') && u.length <= 200; }
+  /** ลิงก์ใน QR/ข้อความ LINE: openExternalBrowser=1 ให้ LINE เปิดด้วย Safari/Chrome (เบราว์เซอร์ใน LINE ไม่จำการเข้าสู่ระบบ) */
+  function lineUrl(u) { var x = u + (u.indexOf('?') >= 0 ? '&' : '?') + 'openExternalBrowser=1'; return x.length <= 213 ? x : u; }
   function bindShare() {
     $('#shareUrl').addEventListener('input', debounce(function () { st.appUrl = $('#shareUrl').value.trim(); renderShare(); }, 300));
     $('#shareCopyBtn').addEventListener('click', function () { A.copyText(st.appUrl, 'คัดลอกลิงก์แล้ว'); });
     $('#shareMsgCopyBtn').addEventListener('click', function () { A.copyText($('#shareMsg').value, 'คัดลอกข้อความแล้ว — วางในกลุ่ม LINE ของโรงเรียนได้เลย'); });
     $('#sharePosterBtn').addEventListener('click', printPoster);
     $('#shareDownloadBtn').addEventListener('click', function () {
-      try { A.downloadBase64(window.WshQR.pngBase64(st.appUrl, 12), 'image/png', 'WatSaoHin_Attendance_QR.png'); } catch (e) { A.toast(e.message, 'error'); }
+      try { A.downloadBase64(window.WshQR.pngBase64(lineUrl(st.appUrl), 12), 'image/png', 'WatSaoHin_Attendance_QR.png'); } catch (e) { A.toast(e.message, 'error'); }
     });
     var b = $('#shareBulkBtn');
     if (b) b.addEventListener('click', bulkAddDialog);
@@ -1734,19 +1736,17 @@ window.Admin = (function () {
   }
   function renderShare() {
     var u = st.appUrl || '', ok = validLink(u);
-    $('#shareQr').innerHTML = ok ? window.WshQR.svg(u) : A.emptyState('ยังไม่มีลิงก์ระบบ — วางลิงก์ที่ลงท้ายด้วย /exec ที่ได้จากการ Deploy', 'link_off');
+    $('#shareQr').innerHTML = ok ? window.WshQR.svg(lineUrl(u)) : A.emptyState('ยังไม่มีลิงก์ระบบ — วางลิงก์ที่ลงท้ายด้วย /exec ที่ได้จากการ Deploy', 'link_off');
     $('#shareUrlWarn').hidden = !ok || /\/exec$/.test(u);
     $('#shareMsg').value = ok ? shareMessage(u) : '';
     ['#shareCopyBtn', '#sharePosterBtn', '#shareDownloadBtn', '#shareMsgCopyBtn'].forEach(function (s) { $(s).disabled = !ok; });
   }
   function shareMessage(u) {
     var reg = st.appLink && st.appLink.allowRegistration;
-    // openExternalBrowser=1: ให้ LINE เปิดลิงก์ด้วย Chrome/Safari (GPS และการจำการเข้าสู่ระบบทำงานได้ดีกว่าเบราว์เซอร์ในแอป LINE)
-    var lineUrl = u + (u.indexOf('?') >= 0 ? '&' : '?') + 'openExternalBrowser=1';
-    return ['📌 ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน', 'เปิดลิงก์: ' + lineUrl, '',
+    return ['📌 ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน', 'เปิดลิงก์: ' + lineUrl(u), '',
       '1) ' + (reg ? 'ครั้งแรกกด “สมัครสมาชิก” แล้วรอผู้ดูแลอนุมัติ (ถ้าได้รับบัตรเข้าใช้งานแล้ว ให้เข้าสู่ระบบได้เลย)' : 'เข้าสู่ระบบด้วยชื่อผู้ใช้/รหัสผ่านที่ได้รับ แล้วตั้งรหัสผ่านใหม่'),
       '2) ติ๊ก “จำการเข้าสู่ระบบบนเครื่องนี้” จะได้ไม่ต้องใส่รหัสผ่านทุกวัน',
-      '3) เพิ่มไอคอนไว้บนหน้าจอ: เมนู “บัญชี” → “เพิ่มไอคอนบนหน้าจอ”',
+      '3) เพิ่มไอคอนไว้บนหน้าจอ: เมนู “บัญชี” → “เพิ่มไอคอนบนหน้าจอ” แล้วเปิดจากไอคอนนั้นทุกครั้ง (iPhone: ทำตามหน้าต่าง “เพิ่มไอคอนเข้าระบบอัตโนมัติ” — ถ้าเปิดจากลิงก์นี้ iPhone จะให้ลงชื่อใหม่ทุกครั้ง)',
       '4) ถึงโรงเรียนกด “ลงเวลาเข้างาน” · กลับบ้านกด “ลงเวลาออกงาน”', '',
       'ลืมรหัสผ่าน: กด “ลืมรหัสผ่าน?” ที่หน้าเข้าสู่ระบบ'].join('\n');
   }
@@ -1758,18 +1758,18 @@ window.Admin = (function () {
     A.printHtml('<div class="qr-poster"><div class="pp-school">' + esc((st.appLink && st.appLink.school) || 'โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่') + '</div>' +
       '<div class="pp-title">ระบบลงเวลาปฏิบัติงานออนไลน์</div>' +
       '<div class="pp-sub">สแกน QR Code ด้วยกล้องโทรศัพท์ เพื่อเข้าระบบลงเวลา</div>' +
-      '<div class="pp-qr">' + window.WshQR.svg(u) + '</div><div class="pp-url">' + esc(u) + '</div>' +
+      '<div class="pp-qr">' + window.WshQR.svg(lineUrl(u)) + '</div><div class="pp-url">' + esc(u) + '</div>' +
       '<ol class="pp-steps"><li>สแกน QR Code แล้วเปิดลิงก์</li>' +
       '<li>' + (reg ? 'ครั้งแรก: <b>สมัครสมาชิก</b> แล้วรอผู้ดูแลอนุมัติ หรือเข้าสู่ระบบด้วยบัตรเข้าใช้งานที่ได้รับ' : 'เข้าสู่ระบบด้วยชื่อผู้ใช้/รหัสผ่านจากบัตรเข้าใช้งาน แล้วตั้งรหัสผ่านใหม่') + '</li>' +
       '<li>ติ๊ก <b>“จำการเข้าสู่ระบบบนเครื่องนี้”</b> — ครั้งต่อไปไม่ต้องใส่รหัสผ่าน</li>' +
-      '<li>เพิ่มไอคอนไว้บนหน้าจอโทรศัพท์: เมนู <b>บัญชี → เพิ่มไอคอนบนหน้าจอ</b></li>' +
+      '<li>เพิ่มไอคอนไว้บนหน้าจอโทรศัพท์: เมนู <b>บัญชี → เพิ่มไอคอนบนหน้าจอ</b> แล้วเปิดจากไอคอนนั้นทุกครั้ง (iPhone ต้องใช้ไอคอนนี้จึงไม่ต้องลงชื่อใหม่)</li>' +
       '<li>มาถึงกด <b>ลงเวลาเข้างาน</b> · กลับบ้านกด <b>ลงเวลาออกงาน</b></li></ol>' +
       '<div class="pp-foot">ลืมรหัสผ่าน: กด “ลืมรหัสผ่าน?” ที่หน้าเข้าสู่ระบบ หรือติดต่อผู้ดูแลระบบ</div></div>', 'portrait');
   }
   /** บัตรเข้าใช้งาน (8 ใบต่อ A4) — ชื่อผู้ใช้ + รหัสผ่านชั่วคราว + QR Code ลิงก์ระบบ */
   function printLoginSlips(list) {
     appLink().catch(function () { return null; }).then(function () {
-      var u = st.appUrl, qr = validLink(u) ? window.WshQR.svg(u) : '';
+      var u = st.appUrl, qr = validLink(u) ? window.WshQR.svg(lineUrl(u)) : '';
       A.printHtml('<div class="slips">' + list.map(function (p) {
         return '<div class="slip"><div class="sl-head">บัตรเข้าใช้งานระบบลงเวลา · โรงเรียนวัดเสาหิน</div><div class="sl-body"><div class="sl-info">' +
           '<div class="sl-name">' + esc(p.fullName) + '</div>' +
