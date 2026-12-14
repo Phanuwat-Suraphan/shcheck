@@ -19,7 +19,8 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-180.png">
-  <script src="config.js"></script>
+  <!-- โหลด config.js ใหม่ทุกครั้งที่เปิด (ไม่ใช้สำเนาเก่าที่เบราว์เซอร์เก็บไว้ ~10 นาที) → เปลี่ยนลิงก์ /exec แล้วมีผลทันที -->
+  <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>');</script>
   <style>
     html, body { margin: 0; height: 100%; }
     body { font-family: 'Sarabun', -apple-system, 'Segoe UI', Tahoma, sans-serif; background: linear-gradient(160deg, #0B2545, #1E6091); color: #fff;

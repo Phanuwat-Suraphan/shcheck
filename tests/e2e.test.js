@@ -1517,11 +1517,13 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     const SCHOOL = 'https://school.example/shcheck/app/';
     const appDir = path.join(__dirname, '..', 'docs', 'app');
     const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.json': 'application/json', '.png': 'image/png' };
+    const cfgReqs = []; // คำขอ config.js แต่ละครั้ง (ต้องมี ?t= เพื่อไม่ใช้สำเนาเก่าในเครื่อง)
     // เว็บของโรงเรียน (โดเมนแยก) + ลิงก์ /exec ของ Google → ส่งต่อไปเซิร์ฟเวอร์ทดสอบ พร้อม CORS แบบเดียวกับ Apps Script
     const wire = async (ctx) => {
       await ctx.route('https://school.example/**', async r => {
         const u = new URL(r.request().url());
         let f = u.pathname.replace(/^\/shcheck\/app\/?/, '') || 'index.html';
+        if (f === 'config.js') cfgReqs.push(u.search);
         if (f === 'config.js') return r.fulfill({ contentType: types['.js'], body: 'window.APP_API_URL = ' + JSON.stringify(API) + ';' });
         const file = path.join(appDir, path.basename(f));
         if (!fs.existsSync(file)) return r.fulfill({ status: 404, body: 'not found' });
@@ -1552,6 +1554,8 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     await p2.goto(SCHOOL);
     await p2.waitForSelector('#view-app:not([hidden])');
     assert.strictEqual(await p2.textContent('#homeName'), 'นางสาวสมศรี ใจดี');
+    assert.ok(cfgReqs.length >= 2 && cfgReqs.every(q => /^\?t=\d+$/.test(q)) && new Set(cfgReqs).size === cfgReqs.length,
+      'โหลด config.js ใหม่ทุกครั้งที่เปิด (เปลี่ยนลิงก์ /exec แล้วมีผลทันที): ' + cfgReqs.join(' '));
     await ctx.close();
     // 2) ผู้ดูแลตั้ง "ลิงก์หน้าเว็บของโรงเรียน" → แชร์ระบบ/QR ใช้ลิงก์ใหม่
     const d = await newPage({ desktop: true });
