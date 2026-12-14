@@ -139,6 +139,7 @@ function buildDay_(date, info, sum, leave, ended) {
   if (d.earlyLeave) notes.push('ออกก่อนเวลา');
   if (d.corrected) notes.push('แก้ไขเวลาตามคำร้อง');
   if (!info.isWorkday && info.holidayName) notes.push(info.holidayName);
+  if (info.offsite && (d.checkIn || d.checkOut)) notes.push(info.offsite); // ลงเวลานอกโรงเรียนได้ (เช่น เข้าค่ายลูกเสือ)
   d.note = notes.join(', ');
   return d;
 }
@@ -212,6 +213,14 @@ function reportHeader_(ctx, type, title, periodLabel, orientation) {
 }
 
 /** รายงานรายวัน */
+/** หมายเหตุใต้หัวรายงานรายวัน: วันหยุด และ/หรือ กิจกรรมนอกโรงเรียน (ระยะทางคือระยะห่างจากโรงเรียน ไม่ใช่การลงเวลาผิดที่) */
+function dailyTableNote_(info) {
+  var n = [];
+  if (info && !info.isWorkday) n.push('วันนี้เป็น' + info.holidayName);
+  if (info && info.offsite) n.push('มีกิจกรรมนอกโรงเรียน (' + info.offsite + ') ลงเวลาได้ทุกที่ · ระยะเข้า/ออกคือระยะห่างจากโรงเรียน');
+  return n.length ? 'หมายเหตุ: ' + n.join(' · ') : '';
+}
+
 function reportDaily_(ctx, p) {
   var date = validateDateParam_(p.date || todayStr_());
   if (date > todayStr_()) throw appError_('ไม่สามารถดูรายงานของวันที่ในอนาคตได้', 'VALIDATION');
@@ -245,7 +254,7 @@ function reportDaily_(ctx, p) {
       leaveType: d.leave ? d.leave.type : '', leaveLabel: d.leave ? d.leave.typeLabel + (d.leave.period !== 'FULL' ? ' (' + d.leave.periodLabel + ')' : '') : ''
     });
   });
-  rep.dayInfo = { isWorkday: info ? info.isWorkday : true, holidayName: info ? info.holidayName : '' };
+  rep.dayInfo = { isWorkday: info ? info.isWorkday : true, holidayName: info ? info.holidayName : '', offsite: info ? info.offsite : '' };
   rep.signBook = signBookHead_(date, res.settings);
   try { // ไม่ให้รายงานรายวันใช้ไม่ได้ถ้ายังไม่ได้อัปเกรดฐานข้อมูล (ยังไม่มีชีต SignOffs)
     var so = signOffsBetween_(date, date)[date] || {};
@@ -253,7 +262,7 @@ function reportDaily_(ctx, p) {
   } catch (e) { rep.signOffs = null; }
   rep.tables.push({
     key: 'main',
-    title: info && !info.isWorkday ? 'หมายเหตุ: วันนี้เป็น' + info.holidayName : '',
+    title: dailyTableNote_(info),
     columns: [
       { key: 'no', label: 'ที่', align: 'center', width: 40 },
       { key: 'staffCode', label: 'รหัส', align: 'center', width: 80 },

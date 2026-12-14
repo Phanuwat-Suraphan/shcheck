@@ -28,7 +28,7 @@ var APP = {
   SCHOOL_FULL: 'โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่',
   NAME_EN: 'Wat Sao Hin School Attendance System',
   SLOGAN: 'ระบบลงเวลาอัจฉริยะ สะดวก โปร่งใส ตรวจสอบได้',
-  VERSION: '1.23.2',
+  VERSION: '1.24.0',
   TZ: 'Asia/Bangkok'
 };
 
@@ -56,8 +56,15 @@ var DAY_STATUS_LABELS = {
   NOT_YET: 'ยังไม่ลงเวลา', HOLIDAY: 'วันหยุด', HOLIDAY_WORK: 'ปฏิบัติงานวันหยุด'
 };
 var CALENDAR_TYPES = {
-  OFFICIAL_HOLIDAY: 'วันหยุดราชการ', SPECIAL_HOLIDAY: 'วันหยุดพิเศษ', SPECIAL_WORKDAY: 'วันทำงานพิเศษ'
+  OFFICIAL_HOLIDAY: 'วันหยุดราชการ', SPECIAL_HOLIDAY: 'วันหยุดพิเศษ', SPECIAL_WORKDAY: 'วันทำงานพิเศษ',
+  OFFSITE_ACTIVITY: 'กิจกรรมนอกโรงเรียน'
 };
+/**
+ * กิจกรรมนอกโรงเรียน (เช่น เข้าค่ายลูกเสือ): วันนั้นครูลงเวลาได้ทุกที่ (ระบบบันทึกตำแหน่งไว้เป็นหลักฐาน แต่ไม่ตรวจรัศมี)
+ * เป็นรายการ "ซ้อน" ในปฏิทิน — ไม่แทนที่วันหยุด/วันทำงานเดิมของวันนั้น จึงไม่เปลี่ยนการนับวันทำงานหรือวันหยุด
+ * ผู้บริหาร (ผอ.) เพิ่ม/แก้ไข/ลบได้เช่นเดียวกับผู้ดูแลระบบ
+ */
+var CAL_OFFSITE = 'OFFSITE_ACTIVITY';
 
 var THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
   'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -294,6 +301,10 @@ function getRoutes_() {
     'report.leaveSummary': { fn: reportLeaveSummary_, roles: AE },
     'report.export': { fn: exportReport_, roles: AE },
     'cal.list': { fn: listCalendar_, roles: AE },
+    // ปฏิทิน: ผู้บริหารจัดการได้เฉพาะ "กิจกรรมนอกโรงเรียน" (ตรวจในฟังก์ชัน) · วันหยุด/วันทำงานพิเศษ เฉพาะผู้ดูแลระบบ
+    'cal.add': { fn: addCalendarEntries_, roles: AE },
+    'cal.removeRange': { fn: removeCalendarRange_, roles: AE },
+    'cal.updateRange': { fn: updateCalendarRange_, roles: AE },
     // ลายเซ็นสแกน + ลงนามรับรองบัญชีลงเวลา (ลายเซ็นของใครใช้ได้เฉพาะเจ้าของ)
     'sign.month': { fn: signOffMonth_, roles: AE },
     'sign.save': { fn: saveMySignature_, roles: AE },
@@ -317,10 +328,7 @@ function getRoutes_() {
     'emp.dismissReset': { fn: dismissResetRequest_, roles: A },
     'settings.get': { fn: getSettingsForAdmin_, roles: A },
     'settings.save': { fn: saveSettings_, roles: A },
-    'cal.add': { fn: addCalendarEntries_, roles: A },
     'cal.remove': { fn: removeCalendarEntry_, roles: A },
-    'cal.removeRange': { fn: removeCalendarRange_, roles: A },
-    'cal.updateRange': { fn: updateCalendarRange_, roles: A },
     'cal.addFixed': { fn: addFixedHolidays_, roles: A },
     'audit.list': { fn: listAuditLogs_, roles: A },
     'sys.rebuildSummary': { fn: rebuildDailySummary_, roles: A },

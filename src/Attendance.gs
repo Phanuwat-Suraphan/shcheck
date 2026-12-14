@@ -71,9 +71,27 @@ function formatDistance_(m) {
   return m >= 1000 ? round_(m / 1000, 2) + ' กม.' : Math.round(m) + ' ม.';
 }
 
+/**
+ * วันกิจกรรมนอกโรงเรียน: ลงเวลาได้ทุกที่ — บันทึกพิกัดและระยะห่างจากโรงเรียนไว้เป็นหลักฐาน แต่ไม่ตรวจรัศมี/ความแม่นยำ
+ * (ยังไม่ได้ตั้งพิกัดโรงเรียนก็ลงเวลาได้ ระยะทางเป็นค่าว่าง)
+ */
+function offsiteLocation_(loc, s, title) {
+  var r = s.geofenceConfigured ? evaluateLocation_(loc, s) : {
+    distanceM: null, accuracyM: Math.round(loc.accuracy), radiusM: s.radiusM, maxAccuracyM: s.maxAccuracyM,
+    inZone: null, accuracyOk: true, maps: mapLinks_(loc.lat, loc.lng), schoolMaps: null
+  };
+  r.ok = true;
+  r.offsite = title;
+  r.message = 'วันนี้มีกิจกรรมนอกโรงเรียน (' + title + ') ลงเวลาได้ทุกที่' +
+    (r.distanceM !== null ? ' · ตำแหน่งของท่านห่างจากโรงเรียน ' + formatDistance_(r.distanceM) : '') + ' — ระบบบันทึกตำแหน่งไว้เป็นหลักฐาน';
+  return r;
+}
+
 /** ตรวจสอบตำแหน่งโดยไม่บันทึก (ผู้ใช้กดปุ่ม "ตรวจสอบตำแหน่ง" เอง) */
 function previewLocation_(ctx, p) {
-  return evaluateLocation_(parseLocationInput_(p), ctx.settings);
+  var loc = parseLocationInput_(p);
+  var offsite = getDayInfo_(todayStr_(), ctx.settings).offsite;
+  return offsite ? offsiteLocation_(loc, ctx.settings, offsite) : evaluateLocation_(loc, ctx.settings);
 }
 
 /** สถานะของรายการเข้า/ออกตามเวลาที่ตั้งค่า */
@@ -125,10 +143,12 @@ function recordAttendance_(ctx, type, p) {
   var emp = ctx.user;
   // ลงเวลาเข้าต้องตรวจ GPS เสมอ; ลงเวลาออกตรวจเฉพาะเมื่อเปิดการตั้งค่า CHECKOUT_REQUIRES_GPS
   var needGps = type === 'IN' || s.checkoutRequiresGps;
+  // วันกิจกรรมนอกโรงเรียน (เช่น เข้าค่ายลูกเสือ): ยังต้องส่งตำแหน่งมาเป็นหลักฐาน แต่ไม่ตรวจว่าอยู่ในรัศมีโรงเรียน
+  var offsite = getDayInfo_(todayStr_(), s).offsite;
   var loc = null, ev = null;
   if (needGps) {
     loc = parseLocationInput_(p);
-    ev = evaluateLocation_(loc, s);
+    ev = offsite ? offsiteLocation_(loc, s, offsite) : evaluateLocation_(loc, s);
     if (!ev.ok) {
       writeAudit_(ctx, type === 'IN' ? 'CHECKIN_REJECTED' : 'CHECKOUT_REJECTED', 'Attendance', '',
         { distanceM: ev.distanceM, accuracyM: ev.accuracyM, inZone: ev.inZone, accuracyOk: ev.accuracyOk });
@@ -136,7 +156,7 @@ function recordAttendance_(ctx, type, p) {
     }
   } else if (p && p.lat !== undefined && p.lat !== null && p.lat !== '') {
     // ไม่บังคับตรวจ แต่ถ้าเบราว์เซอร์ส่งพิกัดมา (หน้าเว็บรุ่นเก่า) ให้บันทึกระยะไว้เป็นข้อมูลประกอบ
-    try { loc = parseLocationInput_(p); ev = s.geofenceConfigured ? evaluateLocation_(loc, s) : null; } catch (e) { loc = null; ev = null; }
+    try { loc = parseLocationInput_(p); ev = offsite ? offsiteLocation_(loc, s, offsite) : (s.geofenceConfigured ? evaluateLocation_(loc, s) : null); } catch (e) { loc = null; ev = null; }
   }
 
   // เตรียมก่อนเข้าคิว: เปิดไฟล์ อ่านหัวตาราง และปฏิทินไว้ก่อน — ช่วงที่ผู้อื่นต้องรอ (ถือ Lock) จึงสั้นที่สุด
@@ -146,7 +166,7 @@ function recordAttendance_(ctx, type, p) {
     var date = todayStr_();
     var time = nowTimeStr_();
     var dayInfo = getDayInfo_(date, s);
-    if (!dayInfo.isWorkday && !s.allowHolidayCheckin) {
+    if (!dayInfo.isWorkday && !s.allowHolidayCheckin && !dayInfo.offsite) { // วันหยุดที่มีกิจกรรมนอกโรงเรียน ลงเวลาได้ (นับเป็นปฏิบัติงานวันหยุด)
       throw appError_('วันนี้เป็นวันหยุด (' + dayInfo.holidayName + ') ระบบไม่เปิดให้ลงเวลา', 'HOLIDAY');
     }
     if (type === 'IN' && timeToMin_(time) < timeToMin_(s.checkinEarliest)) {
@@ -175,7 +195,7 @@ function recordAttendance_(ctx, type, p) {
       Type: type, Date: date, Time: time, Timestamp: date + ' ' + time,
       Latitude: loc ? round_(loc.lat, 7) : '', Longitude: loc ? round_(loc.lng, 7) : '', Accuracy: loc ? round_(loc.accuracy, 1) : '',
       DistanceM: ev ? ev.distanceM : '', Status: st.status, Source: loc ? 'GPS' : 'NO_GPS', IsActive: true,
-      SupersededBy: '', RefID: '', Note: needGps ? '' : 'ลงเวลาออกโดยไม่บังคับตรวจตำแหน่ง'
+      SupersededBy: '', RefID: '', Note: dayInfo.offsite ? 'กิจกรรมนอกโรงเรียน: ' + dayInfo.offsite : (needGps ? '' : 'ลงเวลาออกโดยไม่บังคับตรวจตำแหน่ง')
     };
     appendRecord_('AttendanceLogs', log);
     var patch = { DayType: dayInfo.isWorkday ? 'WORKDAY' : 'HOLIDAY' };
@@ -207,6 +227,7 @@ function recordAttendance_(ctx, type, p) {
     radiusM: s.radiusM,
     inZone: ev ? ev.inZone : null,
     maps: ev ? ev.maps : null,
+    offsite: result.dayInfo.offsite, // ชื่อกิจกรรมนอกโรงเรียน (ลงเวลาได้ทุกที่)
     message: (type === 'IN' ? 'ลงเวลาเข้างานสำเร็จ' : 'ลงเวลาออกงานสำเร็จ') + ' เวลา ' + log.Time.substr(0, 5) + ' น.'
   };
 }
@@ -245,6 +266,7 @@ function getMyDashboard_(ctx) {
       dateLabel: thaiDate_(today, 'long'),
       isWorkday: dayInfo.isWorkday,
       holidayName: dayInfo.holidayName,
+      offsite: dayInfo.offsite, // กิจกรรมนอกโรงเรียน: วันนี้ลงเวลาได้ทุกที่
       row: todayRow
     },
     settings: clientSettings_(s),

@@ -2447,6 +2447,160 @@ test('SG04', 'อัปเดตจากเวอร์ชันเดิม: �
   assert.ok(ok(sys.api(sys.admin, 'report.daily', { date: '2026-11-09' })).signOffs);
 });
 
+/* ================================================================ กิจกรรมนอกโรงเรียน (เช่น เข้าค่ายลูกเสือ): ลงเวลาได้ทุกที่เฉพาะวันที่เลือก */
+const CAMP = { lat: SCHOOL.lat + 0.25, lng: SCHOOL.lng + 0.1, accuracy: 850 }; // ค่ายลูกเสือ ~29 กม. สัญญาณ GPS ไม่แม่นยำ
+const CAMP_DAYS = { startDate: '2026-12-16', endDate: '2026-12-18', type: 'OFFSITE_ACTIVITY', title: 'เข้าค่ายลูกเสือ-เนตรนารี' };
+
+test('OS01', 'กิจกรรมนอกโรงเรียน: ผู้ดูแลระบบและผู้บริหาร (ผอ.) เพิ่ม/แก้ไข/ลบได้ · ผู้บริหารแก้วันหยุดไม่ได้ · บุคลากรทั่วไปไม่มีสิทธิ์', () => {
+  const sys = newSystem({ now: '2026-12-14 07:00:00' });
+  const t = addTeacher(sys, 1);
+  const ex = addTeacher(sys, 2, 'EXECUTIVE');
+  expectErr(sys.api(t.token, 'cal.add', CAMP_DAYS), 'FORBIDDEN');
+  expectErr(sys.api(t.token, 'cal.list', { year: 2026 }), 'FORBIDDEN');
+  const r = ok(sys.api(ex.token, 'cal.add', CAMP_DAYS));
+  assert.strictEqual(r.added, 3);
+  assert.ok(/ลงเวลาได้ทุกที่/.test(r.message), r.message);
+  // ผู้บริหาร: วันหยุด/วันทำงานพิเศษ เพิ่มไม่ได้ และเปลี่ยนกิจกรรมเป็นวันหยุดไม่ได้
+  expectErr(sys.api(ex.token, 'cal.add', { startDate: '2026-12-21', endDate: '2026-12-21', type: 'SPECIAL_HOLIDAY', title: 'หยุดพิเศษ' }), 'FORBIDDEN');
+  expectErr(sys.api(ex.token, 'cal.add', { startDate: '2026-12-19', endDate: '2026-12-19', type: 'SPECIAL_WORKDAY', title: 'ทำงานวันเสาร์' }), 'FORBIDDEN');
+  const toHoliday = { oldStartDate: '2026-12-16', oldEndDate: '2026-12-18', oldType: 'OFFSITE_ACTIVITY', oldTitle: CAMP_DAYS.title,
+    startDate: '2026-12-16', endDate: '2026-12-18', type: 'SPECIAL_HOLIDAY', title: CAMP_DAYS.title };
+  expectErr(sys.api(ex.token, 'cal.updateRange', toHoliday), 'FORBIDDEN');
+  let c = ok(sys.api(ex.token, 'cal.list', { year: 2026 }));
+  assert.deepStrictEqual([c.canEdit, c.canEditOffsite], [false, true]);
+  assert.strictEqual(ok(sys.api(sys.admin, 'cal.list', { year: 2026 })).canEdit, true);
+  const g = c.groups.find(x => x.type === 'OFFSITE_ACTIVITY');
+  assert.deepStrictEqual([g.start, g.end, g.days, g.typeLabel, g.label], ['2026-12-16', '2026-12-18', 3, 'กิจกรรมนอกโรงเรียน', '16 ธ.ค. – 18 ธ.ค. 2569']);
+  const hol = c.groups.find(x => x.type === 'OFFICIAL_HOLIDAY');
+  assert.ok(hol, 'มีวันหยุดราชการในปฏิทิน');
+  expectErr(sys.api(ex.token, 'cal.removeRange', { startDate: hol.start, endDate: hol.end, type: hol.type, title: hol.title }), 'FORBIDDEN');
+  // ผู้บริหารแก้ไขกิจกรรม (ย่อเหลือ 2 วัน เปลี่ยนชื่อ) แล้วลบได้
+  ok(sys.api(ex.token, 'cal.updateRange', { oldStartDate: g.start, oldEndDate: g.end, oldType: g.type, oldTitle: g.title,
+    startDate: '2026-12-17', endDate: '2026-12-18', type: 'OFFSITE_ACTIVITY', title: 'เข้าค่ายลูกเสือ ป.4-6' }));
+  const rows = records(sys, 'WorkCalendar').filter(x => x.Type === 'OFFSITE_ACTIVITY');
+  assert.deepStrictEqual(rows.map(x => x.Date).sort(), ['2026-12-17', '2026-12-18']);
+  assert.ok(rows.every(x => x.Title === 'เข้าค่ายลูกเสือ ป.4-6' && x.CreatedBy === NAME(2)), JSON.stringify(rows));
+  ok(sys.api(ex.token, 'cal.removeRange', { startDate: '2026-12-17', endDate: '2026-12-18', type: 'OFFSITE_ACTIVITY', title: 'เข้าค่ายลูกเสือ ป.4-6' }));
+  assert.strictEqual(records(sys, 'WorkCalendar').filter(x => x.Type === 'OFFSITE_ACTIVITY').length, 0);
+  assert.ok(records(sys, 'WorkCalendar').some(x => x.Date === hol.start && x.Type === 'OFFICIAL_HOLIDAY'), 'วันหยุดราชการยังอยู่');
+  // ผู้ดูแลระบบเพิ่มได้เช่นกัน · ประวัติการแก้ไขบันทึกครบ
+  ok(sys.api(sys.admin, 'cal.add', CAMP_DAYS));
+  const acts = records(sys, 'AuditLogs').filter(a => /^CALENDAR_/.test(a.Action)).map(a => a.Action);
+  assert.deepStrictEqual(acts.slice(-4), ['CALENDAR_ADD', 'CALENDAR_UPDATE', 'CALENDAR_REMOVE', 'CALENDAR_ADD']);
+});
+
+test('OS02', 'กิจกรรมนอกโรงเรียน: วันที่เลือกลงเวลาเข้า-ออกได้ทุกที่ (สัญญาณไม่แม่นยำก็ได้) บันทึกพิกัด/ระยะไว้เป็นหลักฐาน · วันอื่นยังต้องอยู่ในรัศมีโรงเรียน', () => {
+  const sys = newSystem({ now: '2026-12-14 07:00:00' });
+  const t = addTeacher(sys, 1);
+  ok(sys.api(sys.admin, 'settings.save', { values: { CHECKOUT_REQUIRES_GPS: true } }));
+  sys.at('2026-12-15 07:40:00'); // วันก่อนเข้าค่าย: ตรวจรัศมีตามปกติ
+  expectErr(sys.api(t.token, 'att.checkIn', CAMP), 'GPS_ACCURACY');
+  expectErr(sys.api(t.token, 'att.checkIn', Object.assign({}, CAMP, { accuracy: 10 })), 'OUT_OF_ZONE');
+  assert.strictEqual(ok(sys.api(t.token, 'me.dashboard', {})).today.offsite, '');
+  ok(sys.api(sys.admin, 'cal.add', CAMP_DAYS));
+  sys.at('2026-12-16 07:30:00');
+  const dash = ok(sys.api(t.token, 'me.dashboard', {}));
+  assert.deepStrictEqual([dash.today.offsite, dash.today.isWorkday], [CAMP_DAYS.title, true]);
+  const pv = ok(sys.api(t.token, 'att.preview', CAMP));
+  assert.deepStrictEqual([pv.ok, pv.offsite, pv.inZone], [true, CAMP_DAYS.title, false]);
+  assert.ok(/ลงเวลาได้ทุกที่/.test(pv.message) && /กม\./.test(pv.message), pv.message);
+  const r = ok(sys.api(t.token, 'att.checkIn', CAMP));
+  assert.deepStrictEqual([r.status, r.offsite, r.inZone, r.gpsChecked], ['ON_TIME', CAMP_DAYS.title, false, true]);
+  assert.ok(r.distanceM > 20000 && r.distanceM < 40000, String(r.distanceM));
+  sys.at('2026-12-16 16:40:00');
+  assert.strictEqual(ok(sys.api(t.token, 'att.checkOut', Object.assign({}, CAMP, { accuracy: 30 }))).status, 'NORMAL');
+  const logs = records(sys, 'AttendanceLogs').filter(l => l.Date === '2026-12-16');
+  assert.strictEqual(logs.length, 2);
+  logs.forEach(l => {
+    assert.strictEqual(l.Note, 'กิจกรรมนอกโรงเรียน: ' + CAMP_DAYS.title);
+    assert.ok(Number(l.DistanceM) > 20000 && l.Source === 'GPS' && Number(l.Latitude) > 0, JSON.stringify(l));
+  });
+  assert.strictEqual(records(sys, 'AuditLogs').filter(a => a.Action === 'CHECKIN_REJECTED').length, 2, 'ปฏิเสธเฉพาะวันก่อนเข้าค่าย');
+  // รายงานรายวัน: หมายเหตุกิจกรรม + มาปฏิบัติงานตามปกติ
+  const rep = ok(sys.api(sys.admin, 'report.daily', { date: '2026-12-16' }));
+  assert.ok(/มีกิจกรรมนอกโรงเรียน \(เข้าค่ายลูกเสือ-เนตรนารี\) ลงเวลาได้ทุกที่/.test(rep.tables[0].title), rep.tables[0].title);
+  assert.strictEqual(rep.dayInfo.offsite, CAMP_DAYS.title);
+  const row = rep.tables[0].rows.find(x => x.employeeId === t.id);
+  assert.deepStrictEqual([row.statusCode, row.note], ['PRESENT', CAMP_DAYS.title]);
+  assert.strictEqual(ok(sys.api(sys.admin, 'admin.overview', {})).offsite, CAMP_DAYS.title);
+  // หลังเข้าค่าย: กลับมาตรวจรัศมีตามปกติ
+  sys.at('2026-12-21 07:40:00');
+  expectErr(sys.api(t.token, 'att.checkIn', Object.assign({}, CAMP, { accuracy: 10 })), 'OUT_OF_ZONE');
+  assert.strictEqual(ok(sys.api(t.token, 'me.dashboard', {})).today.offsite, '');
+  assert.strictEqual(ok(sys.api(t.token, 'att.checkIn', INSIDE)).status, 'ON_TIME');
+});
+
+test('OS03', 'กิจกรรมนอกโรงเรียนซ้อนกับวันหยุดได้ (ไม่แทนที่วันหยุด/วันหยุดราชการ) · วันหยุดที่มีกิจกรรม ลงเวลาได้แม้ปิดการลงเวลาวันหยุด (นับเป็นปฏิบัติงานวันหยุด ไม่มีใครถูกนับขาด)', () => {
+  const sys = newSystem({ now: '2026-12-08 07:00:00' });
+  const t = addTeacher(sys, 1), t2 = addTeacher(sys, 2);
+  ok(sys.api(sys.admin, 'settings.save', { values: { ALLOW_HOLIDAY_CHECKIN: false } }));
+  // ช่วงกิจกรรมคร่อมวันรัฐธรรมนูญ (10 ธ.ค.) → วันหยุดราชการยังอยู่ และกิจกรรมครบทุกวัน
+  assert.ok(records(sys, 'WorkCalendar').some(x => x.Date === '2026-12-10' && x.Type === 'OFFICIAL_HOLIDAY'));
+  const r10 = ok(sys.api(sys.admin, 'cal.add', { startDate: '2026-12-09', endDate: '2026-12-11', type: 'OFFSITE_ACTIVITY', title: 'อบรมลูกเสือ' }));
+  assert.deepStrictEqual([r10.added, r10.updated, r10.kept], [3, 0, 0]);
+  assert.deepStrictEqual(records(sys, 'WorkCalendar').filter(x => x.Date === '2026-12-10').map(x => x.Type).sort(), ['OFFICIAL_HOLIDAY', 'OFFSITE_ACTIVITY']);
+  // ศุกร์ 18 ธ.ค. เป็นวันหยุดกีฬาสี + ค่ายลูกเสือ ศ.–อา.
+  ok(sys.api(sys.admin, 'cal.add', { startDate: '2026-12-18', endDate: '2026-12-18', type: 'SPECIAL_HOLIDAY', title: 'หยุดกีฬาสี' }));
+  ok(sys.api(sys.admin, 'cal.add', { startDate: '2026-12-18', endDate: '2026-12-20', type: 'OFFSITE_ACTIVITY', title: 'เข้าค่ายลูกเสือ' }));
+  // เพิ่มวันหยุดทับวันกิจกรรมก็ไม่ลบกิจกรรม (คนละชั้น)
+  ok(sys.api(sys.admin, 'cal.add', { startDate: '2026-12-18', endDate: '2026-12-18', type: 'SPECIAL_HOLIDAY', title: 'หยุดกีฬาสีประจำปี' }));
+  assert.deepStrictEqual(records(sys, 'WorkCalendar').filter(x => x.Date === '2026-12-18').map(x => x.Type + ':' + x.Title).sort(),
+    ['OFFSITE_ACTIVITY:เข้าค่ายลูกเสือ', 'SPECIAL_HOLIDAY:หยุดกีฬาสีประจำปี']);
+  const c = ok(sys.api(sys.admin, 'cal.list', { year: 2026 }));
+  assert.ok(c.groups.some(g => g.type === 'SPECIAL_HOLIDAY' && g.start === '2026-12-18' && g.end === '2026-12-18'));
+  assert.ok(c.groups.some(g => g.type === 'OFFSITE_ACTIVITY' && g.start === '2026-12-18' && g.end === '2026-12-20' && g.days === 3));
+  assert.ok(c.groups.some(g => g.type === 'OFFICIAL_HOLIDAY' && g.start === '2026-12-10' && g.end === '2026-12-10'), 'วันหยุดราชการไม่ถูกเชื่อมกับช่วงกิจกรรม');
+  // วันหยุดราชการที่มีกิจกรรม (10 ธ.ค.): ลงเวลาได้ทุกที่ · นับเป็นปฏิบัติงานวันหยุด
+  sys.at('2026-12-10 08:10:00');
+  assert.strictEqual(ok(sys.api(t.token, 'att.checkIn', CAMP)).status, 'HOLIDAY');
+  // เสาร์ 19 ธ.ค. (ค่าย) ลงเวลาได้แม้ปิดการลงเวลาวันหยุด · อาทิตย์ 27 ธ.ค. (ไม่มีค่าย) ยังลงไม่ได้
+  sys.at('2026-12-19 08:10:00');
+  const d = ok(sys.api(t.token, 'me.dashboard', {}));
+  assert.deepStrictEqual([d.today.isWorkday, d.today.holidayName, d.today.offsite], [false, 'วันหยุดประจำสัปดาห์', 'เข้าค่ายลูกเสือ']);
+  assert.strictEqual(ok(sys.api(t.token, 'att.checkIn', CAMP)).status, 'HOLIDAY');
+  sys.at('2026-12-27 08:10:00');
+  expectErr(sys.api(t.token, 'att.checkIn', INSIDE), 'HOLIDAY');
+  // รายงาน: ผู้ไปค่าย = ปฏิบัติงานวันหยุด, ผู้ไม่ไป = วันหยุด (ไม่ขาดงาน) · วันหยุดกีฬาสียังเป็นวันหยุด
+  sys.at('2026-12-31 18:00:00');
+  const d19 = ok(sys.api(sys.admin, 'report.daily', { date: '2026-12-19' }));
+  const st19 = (id) => d19.tables[0].rows.find(x => x.employeeId === id).statusCode;
+  assert.deepStrictEqual([st19(t.id), st19(t2.id)], ['HOLIDAY_WORK', 'HOLIDAY']);
+  assert.ok(/วันนี้เป็นวันหยุดประจำสัปดาห์/.test(d19.tables[0].title) && /เข้าค่ายลูกเสือ/.test(d19.tables[0].title), d19.tables[0].title);
+  assert.ok(ok(sys.api(sys.admin, 'report.daily', { date: '2026-12-18' })).tables[0].rows.every(x => x.statusCode === 'HOLIDAY'));
+  // รายงานรายบุคคล: วันกิจกรรมที่เป็นวันหยุด = ปฏิบัติงานวันหยุด พร้อมหมายเหตุชื่อกิจกรรม
+  const ind = ok(sys.api(sys.admin, 'report.individual', { employeeId: t.id, from: '2026-12-08', to: '2026-12-20' })).tables[0].rows;
+  const day = (ds) => ind.find(x => x.date === ds);
+  assert.deepStrictEqual([day('10 ธ.ค. 69').statusCode, day('10 ธ.ค. 69').note], ['HOLIDAY_WORK', 'วันรัฐธรรมนูญ, อบรมลูกเสือ']);
+  assert.deepStrictEqual([day('19 ธ.ค. 69').statusCode, day('19 ธ.ค. 69').note], ['HOLIDAY_WORK', 'วันหยุดประจำสัปดาห์, เข้าค่ายลูกเสือ']);
+  // ลบกิจกรรม → วันหยุดยังอยู่ · ลบรายวัน (API เดิม) เลือกวันหยุดก่อน ระบุประเภทเพื่อลบกิจกรรม
+  ok(sys.api(sys.admin, 'cal.removeRange', { startDate: '2026-12-18', endDate: '2026-12-20', type: 'OFFSITE_ACTIVITY', title: 'เข้าค่ายลูกเสือ' }));
+  assert.deepStrictEqual(records(sys, 'WorkCalendar').filter(x => x.Date === '2026-12-18').map(x => x.Type), ['SPECIAL_HOLIDAY']);
+  ok(sys.api(sys.admin, 'cal.remove', { date: '2026-12-10' }));
+  assert.deepStrictEqual(records(sys, 'WorkCalendar').filter(x => x.Date === '2026-12-10').map(x => x.Type), ['OFFSITE_ACTIVITY']);
+  ok(sys.api(sys.admin, 'cal.remove', { date: '2026-12-10', type: 'OFFSITE_ACTIVITY' }));
+  assert.strictEqual(records(sys, 'WorkCalendar').filter(x => x.Date === '2026-12-10').length, 0);
+  // เพิ่มวันหยุดราชการไทยของปี: วันที่มีแต่กิจกรรมยังได้วันหยุดราชการ
+  ok(sys.api(sys.admin, 'cal.add', { startDate: '2028-01-01', endDate: '2028-01-01', type: 'OFFSITE_ACTIVITY', title: 'เดินทางไกล' }));
+  ok(sys.api(sys.admin, 'cal.addFixed', { year: 2028 }));
+  assert.deepStrictEqual(records(sys, 'WorkCalendar').filter(x => x.Date === '2028-01-01').map(x => x.Type).sort(), ['OFFICIAL_HOLIDAY', 'OFFSITE_ACTIVITY']);
+});
+
+test('OS04', 'กิจกรรมนอกโรงเรียน: ยังไม่ได้ตั้งพิกัดโรงเรียนก็ลงเวลาได้ (ไม่มีระยะทาง) แต่ยังต้องส่งพิกัด GPS มาเป็นหลักฐาน', () => {
+  const sys = newSystem({ now: '2026-12-14 07:00:00', noGeo: true });
+  const t = addTeacher(sys, 1);
+  ok(sys.api(sys.admin, 'cal.add', { startDate: '2026-12-16', endDate: '2026-12-16', type: 'OFFSITE_ACTIVITY', title: 'ทัศนศึกษา' }));
+  sys.at('2026-12-15 07:45:00');
+  expectErr(sys.api(t.token, 'att.checkIn', CAMP), 'GEOFENCE_NOT_SET');
+  sys.at('2026-12-16 07:45:00');
+  expectErr(sys.api(t.token, 'att.checkIn', {}), 'GPS_INVALID');
+  const pv = ok(sys.api(t.token, 'att.preview', CAMP));
+  assert.deepStrictEqual([pv.ok, pv.distanceM, pv.offsite], [true, null, 'ทัศนศึกษา']);
+  const r = ok(sys.api(t.token, 'att.checkIn', CAMP));
+  assert.deepStrictEqual([r.status, r.distanceM, r.offsite], ['ON_TIME', null, 'ทัศนศึกษา']);
+  const log = records(sys, 'AttendanceLogs').find(l => l.Date === '2026-12-16');
+  assert.ok(Number(log.Latitude) > 0 && log.Note === 'กิจกรรมนอกโรงเรียน: ทัศนศึกษา', JSON.stringify(log));
+});
+
 (function run() {
   const results = [];
   const t0 = Date.now();

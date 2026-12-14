@@ -94,7 +94,7 @@ var SCHEMA_ = {
     widths: { Title: 260 },
     cols: [
       ['Date', 'date', 'วันที่'],
-      ['Type', 'str', 'OFFICIAL_HOLIDAY=วันหยุดราชการ, SPECIAL_HOLIDAY=วันหยุดพิเศษ, SPECIAL_WORKDAY=วันทำงานพิเศษ'],
+      ['Type', 'str', 'OFFICIAL_HOLIDAY=วันหยุดราชการ, SPECIAL_HOLIDAY=วันหยุดพิเศษ, SPECIAL_WORKDAY=วันทำงานพิเศษ, OFFSITE_ACTIVITY=กิจกรรมนอกโรงเรียน (ลงเวลาได้ทุกที่; แถวแยก ซ้อนกับวันหยุดได้)'],
       ['Title', 'str', 'ชื่อวันหยุด/รายละเอียด'],
       ['CreatedBy', 'str', 'ผู้บันทึก'],
       ['CreatedAt', 'datetime', 'วันเวลาที่บันทึก']
@@ -728,13 +728,19 @@ function parseSettings_(raw) {
   };
 }
 
-/** ปฏิทินวันหยุด/วันทำงานพิเศษ: { 'yyyy-MM-dd': {type, title} } */
+/**
+ * ปฏิทินวันหยุด/วันทำงานพิเศษ: { 'yyyy-MM-dd': {type, title, offsite} }
+ * offsite = ชื่อกิจกรรมนอกโรงเรียนของวันนั้น (เป็นแถวแยก ซ้อนกับวันหยุด/วันทำงานได้ — วันที่มีแต่กิจกรรมจะไม่มี type)
+ */
 function getCalendarMap_() {
   if (MEMO_.calendar) return MEMO_.calendar;
   MEMO_.calendar = cachedRead_('WorkCalendar', function () {
     var map = {};
     readAll_('WorkCalendar').forEach(function (r) {
-      if (isValidYmd_(r.Date)) map[r.Date] = { type: r.Type, title: r.Title };
+      if (!isValidYmd_(r.Date)) return;
+      var e = map[r.Date] || (map[r.Date] = {});
+      if (r.Type === CAL_OFFSITE) e.offsite = String(r.Title || '') || CALENDAR_TYPES[CAL_OFFSITE];
+      else { e.type = r.Type; e.title = r.Title; }
     });
     return map;
   }, 600);
@@ -746,7 +752,8 @@ function getDayInfo_(ymd, settings, calMap) {
   settings = settings || getSettings_();
   calMap = calMap || getCalendarMap_();
   var dow = dayOfWeek_(ymd);
-  var entry = calMap[ymd];
+  var cal = calMap[ymd] || {};
+  var entry = cal.type ? { type: cal.type, title: cal.title } : null; // วันหยุด/วันทำงานพิเศษ (ไม่รวมกิจกรรมนอกโรงเรียน)
   var isWorkday = settings.workDays.indexOf(dow) >= 0;
   var holidayName = '';
   if (entry) {
@@ -755,7 +762,8 @@ function getDayInfo_(ymd, settings, calMap) {
   } else if (!isWorkday) {
     holidayName = 'วันหยุดประจำสัปดาห์';
   }
-  return { date: ymd, dow: dow, dayName: THAI_DAYS[dow], isWorkday: isWorkday, holidayName: holidayName, calendar: entry || null };
+  // offsite = ชื่อกิจกรรมนอกโรงเรียน (วันนั้นลงเวลาได้ทุกที่) · ไม่เปลี่ยนว่าเป็นวันทำงานหรือวันหยุด
+  return { date: ymd, dow: dow, dayName: THAI_DAYS[dow], isWorkday: isWorkday, holidayName: holidayName, calendar: entry, offsite: cal.offsite || '' };
 }
 
 /* ========================================================================== */

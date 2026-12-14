@@ -1614,6 +1614,66 @@ async function toast(page, re) { await page.locator('.toast', { hasText: re }).f
     } finally { H.createHtmlOutputFromFile = orig; }
   });
 
+  await step('E54', 'กิจกรรมนอกโรงเรียน (เข้าค่ายลูกเสือ): ผอ. เพิ่มในปฏิทิน (เลือกได้เฉพาะประเภทนี้ แก้วันหยุดไม่ได้) → ครูที่อยู่ค่ายห่างโรงเรียน ~25 กม. เห็นแถบแจ้งและลงเวลาได้ (บันทึกตำแหน่งเป็นหลักฐาน)', async () => {
+    await setClock('2026-12-02 07:10:00'); // พุธ
+    const adminTok = app.env.call('login', DEFAULTS.adminUser, ADMIN_NEW_PW, { ua: 'e2e' }).data.token;
+    const reg = app.env.call('register', { fullName: 'นายวิชัย ผู้อำนวยการ', staffCode: '09001', position: 'ผู้อำนวยการ', username: 'director.wichai', password: 'Director2026ok', confirmPassword: 'Director2026ok', acceptPrivacy: true });
+    assert.ok(reg.ok, JSON.stringify(reg));
+    const ap = app.env.call('api', adminTok, 'emp.approve', { employeeId: reg.data.reference, role: 'EXECUTIVE' });
+    assert.ok(ap.ok, JSON.stringify(ap));
+    // ครูผู้กำกับลูกเสือที่ไปค่าย
+    const reg2 = app.env.call('register', { fullName: 'นางสาวกานดา ผู้กำกับลูกเสือ', staffCode: '01009', position: 'ครู', username: 'kanda.scout', password: 'KandaScout2026', confirmPassword: 'KandaScout2026', acceptPrivacy: true });
+    assert.ok(reg2.ok && app.env.call('api', adminTok, 'emp.approve', { employeeId: reg2.data.reference, role: 'USER' }).ok, JSON.stringify(reg2));
+    const d = await newPage({ desktop: true });
+    await loginOk(d, 'director.wichai', 'Director2026ok');
+    await d.click('#toAdminBtn');
+    await d.waitForSelector('#view-admin:not([hidden])');
+    await d.click('#adminNav [data-sec="calendar"]');
+    await d.waitForSelector('#calList table');
+    await d.waitForSelector('#calFormCard:not([hidden])');
+    assert.strictEqual(await d.textContent('#calFormTitle'), 'เพิ่มกิจกรรมนอกโรงเรียน');
+    assert.strictEqual(await d.inputValue('#calType'), 'OFFSITE_ACTIVITY');
+    assert.deepStrictEqual(await d.evaluate(() => Array.from(document.querySelectorAll('#calType option')).filter(o => !o.disabled).map(o => o.value)), ['OFFSITE_ACTIVITY']);
+    assert.ok(await d.isHidden('#calFixedBtn') && await d.isHidden('[data-cal-preset="break2"]') && await d.isVisible('#calOffsiteNote'));
+    assert.strictEqual(await d.locator('#calList [data-del-cal]').count(), 0, 'วันหยุดเดิม ผอ. แก้ไข/ลบไม่ได้');
+    await d.click('[data-cal-preset="camp"]');
+    assert.strictEqual(await d.inputValue('#calTitle'), 'เข้าค่ายลูกเสือ-เนตรนารี');
+    await d.fill('#calStart', '2026-12-02'); await d.dispatchEvent('#calStart', 'change');
+    await d.fill('#calEnd', '2026-12-04');
+    await d.click('#calForm button[type=submit]');
+    await toast(d, /บันทึกกิจกรรมนอกโรงเรียน “เข้าค่ายลูกเสือ-เนตรนารี” แล้ว \(3 วัน\)/);
+    const row = d.locator('#calList tr', { hasText: 'เข้าค่ายลูกเสือ-เนตรนารี' });
+    await row.first().waitFor();
+    const rowText = await row.textContent();
+    assert.ok(/2 ธ\.ค\. – 4 ธ\.ค\. 2569/.test(rowText) && /3 วัน/.test(rowText) && /ลงเวลาได้ทุกที่/.test(rowText), rowText);
+    assert.strictEqual(await row.locator('[data-del-cal]').count(), 1, 'ผอ. แก้ไข/ลบกิจกรรมได้');
+    await d.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.remove()));
+    await d.locator('#calFormCard').scrollIntoViewIfNeeded();
+    await shot(d, '46-calendar-offsite-desktop.png');
+    // ครูอยู่ที่ค่าย ห่างโรงเรียน ~25 กม. และสัญญาณ GPS ไม่แม่นยำ (±600 ม.)
+    const CAMP = { latitude: SCHOOL.lat + 0.22, longitude: SCHOOL.lng + 0.08, accuracy: 600 };
+    const tp = await newPage({ geo: CAMP });
+    await loginOk(tp, 'kanda.scout', 'KandaScout2026');
+    await tp.waitForSelector('#offsiteAlert:not([hidden])');
+    assert.ok(/วันนี้มีกิจกรรมนอกโรงเรียน: เข้าค่ายลูกเสือ-เนตรนารี/.test(await tp.textContent('#offsiteAlert')));
+    assert.ok(/วันนี้ลงได้ทุกที่/.test(await tp.textContent('#checkInSub')));
+    await shot(tp, '47-offsite-home-mobile.png');
+    await tp.click('#checkInBtn');
+    await tp.waitForSelector('.modal .result-hero.ok', { timeout: 25000 });
+    const body = await tp.textContent('.modal');
+    assert.ok(/ลงเวลาเข้างานสำเร็จ/.test(body) && /กิจกรรมนอกโรงเรียน: เข้าค่ายลูกเสือ-เนตรนารี/.test(body) && /ห่างจากโรงเรียน \d+(\.\d+)? กม\./.test(body), body);
+    assert.ok(!/นอกพื้นที่โรงเรียน/.test(body), body);
+    await shot(tp, '48-offsite-checkin-mobile.png');
+    const logs = app.env.SpreadsheetApp.openById(app.env.state.props.SPREADSHEET_ID).getSheetByName('AttendanceLogs')._records();
+    const log = logs.find(l => l.Date === '2026-12-02' && l.Type === 'IN' && l.FullName === 'นางสาวกานดา ผู้กำกับลูกเสือ');
+    assert.ok(log && log.Note === 'กิจกรรมนอกโรงเรียน: เข้าค่ายลูกเสือ-เนตรนารี' && Number(log.DistanceM) > 20000 && Number(log.Accuracy) === 600, JSON.stringify(log));
+    // ผอ. เห็นกิจกรรมของวันนี้ในหน้าภาพรวม
+    await d.click('#adminNav [data-sec="overview"]');
+    await d.waitForFunction(() => /กิจกรรมนอกโรงเรียน: เข้าค่ายลูกเสือ-เนตรนารี/.test(document.querySelector('#ovDate').textContent));
+    await tp.context().close();
+    await d.context().close();
+  });
+
   await step('E20', 'ไม่มี JavaScript error ในทุกหน้าที่ทดสอบ', async () => {
     assert.deepStrictEqual(pageErrors, []);
   });

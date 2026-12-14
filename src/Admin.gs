@@ -154,6 +154,7 @@ function getAdminOverview_(ctx) {
     school: APP.SCHOOL_FULL,
     isWorkday: info.isWorkday,
     holidayName: info.holidayName,
+    offsite: info.offsite,
     serverNow: nowMs_(),
     workEnd: s.workEnd,
     counts: c,
@@ -855,7 +856,7 @@ function thaiHolidaysForYear_(y) {
 function seedThaiHolidays_(years) {
   var props = PropertiesService.getScriptProperties();
   var existing = {};
-  readAll_('WorkCalendar').forEach(function (r) { existing[r.Date] = true; });
+  readAll_('WorkCalendar').forEach(function (r) { if (r.Type !== CAL_OFFSITE) existing[r.Date] = true; });
   var add = [];
   years.forEach(function (y) {
     var key = 'HOLIDAYS_OFFERED_' + y;
@@ -906,8 +907,19 @@ function listCalendar_(ctx, p) {
     year: y, entries: entries, groups: calendarGroups_(entries),
     workDays: s.workDays, workDayNames: s.workDays.map(function (d) { return THAI_DAYS[d]; }),
     holidayDataComplete: info.complete, holidayNote: info.note,
-    canEdit: ctx.user.Role === ROLES.ADMIN
+    canEdit: ctx.user.Role === ROLES.ADMIN, // วันหยุด/วันทำงานพิเศษ
+    canEditOffsite: ctx.user.Role === ROLES.ADMIN || ctx.user.Role === ROLES.EXECUTIVE // กิจกรรมนอกโรงเรียน
   };
+}
+
+/** ผู้บริหารเพิ่ม/แก้ไข/ลบได้เฉพาะกิจกรรมนอกโรงเรียน (ตรวจก่อนตรวจข้อมูลอื่น) — วันหยุด/วันทำงานพิเศษเป็นของผู้ดูแลระบบ */
+function assertCalendarTypesAllowed_(ctx, types) {
+  if (ctx.user.Role === ROLES.ADMIN) return;
+  types.forEach(function (t) {
+    if (String(t || '') !== CAL_OFFSITE) {
+      throw appError_('ผู้บริหารเพิ่ม/แก้ไข/ลบได้เฉพาะ “กิจกรรมนอกโรงเรียน” — วันหยุดและวันทำงานพิเศษ ผู้ดูแลระบบเป็นผู้จัดการ', 'FORBIDDEN');
+    }
+  });
 }
 
 /**
@@ -927,11 +939,14 @@ function calendarInput_(p, prefix, existing) {
   return { start: start, end: end, type: type, title: title };
 }
 
-/** เพิ่ม/ปรับช่วงวันที่ (เรียกภายใต้ withLock_) — ช่วงหลายวันไม่ทับวันหยุดราชการเดิมในช่วงนั้น */
+/**
+ * เพิ่ม/ปรับช่วงวันที่ (เรียกภายใต้ withLock_) — ช่วงหลายวันไม่ทับวันหยุดราชการเดิมในช่วงนั้น
+ * กิจกรรมนอกโรงเรียนเป็นแถวแยก (ซ้อน) → เทียบ/แทนที่เฉพาะแถวกิจกรรมด้วยกัน ไม่แตะวันหยุด/วันทำงานของวันนั้น
+ */
 function calendarAddCore_(v, ctx) {
   var rows = readAll_('WorkCalendar');
-  var byDate = {};
-  rows.forEach(function (r) { byDate[r.Date] = r; });
+  var byDate = {}, offsite = v.type === CAL_OFFSITE;
+  rows.forEach(function (r) { if ((r.Type === CAL_OFFSITE) === offsite) byDate[r.Date] = r; });
   var added = [], updated = 0, kept = 0;
   dateList_(v.start, v.end).forEach(function (d) {
     if (byDate[d] && v.start !== v.end && byDate[d].Type === 'OFFICIAL_HOLIDAY' && v.type !== 'SPECIAL_WORKDAY') { kept++; return; }
@@ -958,17 +973,21 @@ function calendarRemoveCore_(old) {
 function calendarRangeText_(v) { return v.start + (v.end !== v.start ? '..' + v.end : ''); }
 
 function addCalendarEntries_(ctx, p) {
+  assertCalendarTypesAllowed_(ctx, [p.type]);
   var v = calendarInput_(p, '');
   var res = withLock_(function () { return calendarAddCore_(v, ctx); });
   writeAudit_(ctx, 'CALENDAR_ADD', 'WorkCalendar', calendarRangeText_(v), { type: v.type, title: v.title, added: res.added, updated: res.updated, kept: res.kept });
   return {
     added: res.added, updated: res.updated, kept: res.kept,
-    message: 'บันทึกปฏิทินแล้ว (เพิ่ม ' + res.added + ' วัน, ปรับปรุง ' + res.updated + ' วัน' + (res.kept ? ', คงวันหยุดราชการเดิม ' + res.kept + ' วัน' : '') + ')'
+    message: v.type === CAL_OFFSITE
+      ? 'บันทึกกิจกรรมนอกโรงเรียน “' + v.title + '” แล้ว (' + (res.added + res.updated) + ' วัน) — วันดังกล่าวครูลงเวลาได้ทุกที่'
+      : 'บันทึกปฏิทินแล้ว (เพิ่ม ' + res.added + ' วัน, ปรับปรุง ' + res.updated + ' วัน' + (res.kept ? ', คงวันหยุดราชการเดิม ' + res.kept + ' วัน' : '') + ')'
   };
 }
 
 /** ลบทั้งช่วง (เช่น ปิดภาคเรียน 46 วัน) ในครั้งเดียว */
 function removeCalendarRange_(ctx, p) {
+  assertCalendarTypesAllowed_(ctx, [p.type]);
   var old = calendarInput_(p, '', true);
   var n = withLock_(function () { return calendarRemoveCore_(old); });
   if (!n) throw appError_('ไม่พบรายการ อาจถูกลบไปแล้ว', 'NOT_FOUND');
@@ -978,6 +997,7 @@ function removeCalendarRange_(ctx, p) {
 
 /** แก้ไขทั้งช่วง: ลบช่วงเดิมแล้วบันทึกช่วงใหม่ในคิวเดียวกัน (วันที่/ชื่อ/ประเภทเปลี่ยนได้) */
 function updateCalendarRange_(ctx, p) {
+  assertCalendarTypesAllowed_(ctx, [p.oldType, p.type]);
   var old = calendarInput_(p, 'old', true), v = calendarInput_(p, '');
   var res = withLock_(function () {
     var removed = calendarRemoveCore_(old);
@@ -995,16 +1015,18 @@ function updateCalendarRange_(ctx, p) {
 
 /** รวมวันที่ติดกันที่ชื่อ/ประเภทเดียวกันเป็นช่วงเดียว (วันหยุดอื่นที่คั่นอยู่ในช่วง เช่น วันจักรีกลางปิดภาคเรียน ไม่ทำให้ขาดตอน) */
 function calendarGroups_(entries) {
-  var has = {};
-  entries.forEach(function (e) { has[e.date] = true; });
-  function bridged(a, b) {
-    for (var d = addDays_(a, 1); d < b; d = addDays_(d, 1)) if (!has[d]) return false;
+  var has = { main: {}, offsite: {} }; // กิจกรรมนอกโรงเรียนเป็นชั้นแยก: ไม่เชื่อมช่วงวันหยุด และวันหยุดไม่เชื่อมช่วงกิจกรรม
+  var layer = function (type) { return type === CAL_OFFSITE ? 'offsite' : 'main'; };
+  entries.forEach(function (e) { has[layer(e.type)][e.date] = true; });
+  function bridged(a, b, type) {
+    var h = has[layer(type)];
+    for (var d = addDays_(a, 1); d < b; d = addDays_(d, 1)) if (!h[d]) return false;
     return true;
   }
   var open = {}, groups = [];
   entries.forEach(function (e) { // เรียงตามวันที่แล้ว
     var key = e.type + '|' + e.title, g = open[key];
-    if (g && bridged(g.end, e.date)) { g.end = e.date; g.days++; return; }
+    if (g && bridged(g.end, e.date, e.type)) { g.end = e.date; g.days++; return; }
     g = { start: e.date, end: e.date, type: e.type, typeLabel: e.typeLabel, title: e.title, days: 1, weekend: e.weekend };
     open[key] = g; groups.push(g);
   });
@@ -1018,8 +1040,10 @@ function calendarGroups_(entries) {
 function removeCalendarEntry_(ctx, p) {
   var date = String(p.date || '');
   if (!isValidYmd_(date)) throw appError_('วันที่ไม่ถูกต้อง', 'VALIDATION');
+  var type = String(p.type || '');
   var removed = withLock_(function () {
-    var r = findOne_('WorkCalendar', 'Date', date);
+    var rows = readAll_('WorkCalendar').filter(function (x) { return x.Date === date; });
+    var r = rows.filter(function (x) { return type ? x.Type === type : x.Type !== CAL_OFFSITE; })[0] || (type ? null : rows[0]);
     if (!r) throw appError_('ไม่พบรายการ', 'NOT_FOUND');
     deleteRowNumber_('WorkCalendar', r._row);
     return r;
@@ -1035,7 +1059,7 @@ function addFixedHolidays_(ctx, p) {
   var info = thaiHolidaysForYear_(y);
   var res = withLock_(function () {
     var existing = {};
-    readAll_('WorkCalendar').forEach(function (r) { existing[r.Date] = true; });
+    readAll_('WorkCalendar').forEach(function (r) { if (r.Type !== CAL_OFFSITE) existing[r.Date] = true; });
     var add = [];
     info.days.forEach(function (h) {
       if (!existing[h.date]) add.push({ Date: h.date, Type: 'OFFICIAL_HOLIDAY', Title: h.title, CreatedBy: ctx.user.FullName, CreatedAt: nowStamp_() });

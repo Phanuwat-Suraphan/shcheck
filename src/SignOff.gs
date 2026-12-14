@@ -155,7 +155,7 @@ function signOffMonth_(ctx, p) {
       var o = offs[date] || {};
       days.push({
         date: date, label: thaiDate_(date, 'short'), dayName: info.dayName, isWorkday: info.isWorkday, holidayName: info.holidayName,
-        counts: c, certifier: signOffView_(o.CERTIFIER, ctx), checker: signOffView_(o.CHECKER, ctx),
+        offsite: info.offsite, counts: c, certifier: signOffView_(o.CERTIFIER, ctx), checker: signOffView_(o.CHECKER, ctx),
         signable: date < today || afterWork
       });
     });
@@ -312,7 +312,7 @@ function reportSignBookMonth_(ctx, p) {
       rows.push(signBookRow_(x.emp, d));
     });
     if (!rows.length || (!info.isWorkday && !came)) return;
-    pages.push({ date: date, signBook: signBookHead_(date, s), dayInfo: { isWorkday: info.isWorkday, holidayName: info.holidayName }, rows: rows });
+    pages.push({ date: date, signBook: signBookHead_(date, s), dayInfo: { isWorkday: info.isWorkday, holidayName: info.holidayName, offsite: info.offsite }, rows: rows });
   });
   var sign = signOffPrintData_(from, to);
   writeAudit_(ctx, 'SIGNBOOK_PRINT', 'Report', ym.y + '-' + pad2_(ym.m), { pages: pages.length, signedDays: Object.keys(sign.days).length });

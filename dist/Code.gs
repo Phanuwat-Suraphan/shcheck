@@ -1,5 +1,5 @@
 /*
- * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.23.2
+ * ระบบลงเวลาปฏิบัติงานออนไลน์ โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่ — v1.24.0
  * ชุดติดตั้งแบบง่าย: ไฟล์ Code.gs (โค้ดฝั่ง Server ทั้งหมด)
  * ไฟล์นี้สร้างอัตโนมัติจากโฟลเดอร์ src/ ด้วย tools/build-bundle.js — แก้ไขที่ src/ แล้วสร้างใหม่
  */
@@ -36,7 +36,7 @@ var APP = {
   SCHOOL_FULL: 'โรงเรียนวัดเสาหิน จังหวัดเชียงใหม่',
   NAME_EN: 'Wat Sao Hin School Attendance System',
   SLOGAN: 'ระบบลงเวลาอัจฉริยะ สะดวก โปร่งใส ตรวจสอบได้',
-  VERSION: '1.23.2',
+  VERSION: '1.24.0',
   TZ: 'Asia/Bangkok'
 };
 
@@ -64,8 +64,15 @@ var DAY_STATUS_LABELS = {
   NOT_YET: 'ยังไม่ลงเวลา', HOLIDAY: 'วันหยุด', HOLIDAY_WORK: 'ปฏิบัติงานวันหยุด'
 };
 var CALENDAR_TYPES = {
-  OFFICIAL_HOLIDAY: 'วันหยุดราชการ', SPECIAL_HOLIDAY: 'วันหยุดพิเศษ', SPECIAL_WORKDAY: 'วันทำงานพิเศษ'
+  OFFICIAL_HOLIDAY: 'วันหยุดราชการ', SPECIAL_HOLIDAY: 'วันหยุดพิเศษ', SPECIAL_WORKDAY: 'วันทำงานพิเศษ',
+  OFFSITE_ACTIVITY: 'กิจกรรมนอกโรงเรียน'
 };
+/**
+ * กิจกรรมนอกโรงเรียน (เช่น เข้าค่ายลูกเสือ): วันนั้นครูลงเวลาได้ทุกที่ (ระบบบันทึกตำแหน่งไว้เป็นหลักฐาน แต่ไม่ตรวจรัศมี)
+ * เป็นรายการ "ซ้อน" ในปฏิทิน — ไม่แทนที่วันหยุด/วันทำงานเดิมของวันนั้น จึงไม่เปลี่ยนการนับวันทำงานหรือวันหยุด
+ * ผู้บริหาร (ผอ.) เพิ่ม/แก้ไข/ลบได้เช่นเดียวกับผู้ดูแลระบบ
+ */
+var CAL_OFFSITE = 'OFFSITE_ACTIVITY';
 
 var THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
   'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -302,6 +309,10 @@ function getRoutes_() {
     'report.leaveSummary': { fn: reportLeaveSummary_, roles: AE },
     'report.export': { fn: exportReport_, roles: AE },
     'cal.list': { fn: listCalendar_, roles: AE },
+    // ปฏิทิน: ผู้บริหารจัดการได้เฉพาะ "กิจกรรมนอกโรงเรียน" (ตรวจในฟังก์ชัน) · วันหยุด/วันทำงานพิเศษ เฉพาะผู้ดูแลระบบ
+    'cal.add': { fn: addCalendarEntries_, roles: AE },
+    'cal.removeRange': { fn: removeCalendarRange_, roles: AE },
+    'cal.updateRange': { fn: updateCalendarRange_, roles: AE },
     // ลายเซ็นสแกน + ลงนามรับรองบัญชีลงเวลา (ลายเซ็นของใครใช้ได้เฉพาะเจ้าของ)
     'sign.month': { fn: signOffMonth_, roles: AE },
     'sign.save': { fn: saveMySignature_, roles: AE },
@@ -325,10 +336,7 @@ function getRoutes_() {
     'emp.dismissReset': { fn: dismissResetRequest_, roles: A },
     'settings.get': { fn: getSettingsForAdmin_, roles: A },
     'settings.save': { fn: saveSettings_, roles: A },
-    'cal.add': { fn: addCalendarEntries_, roles: A },
     'cal.remove': { fn: removeCalendarEntry_, roles: A },
-    'cal.removeRange': { fn: removeCalendarRange_, roles: A },
-    'cal.updateRange': { fn: updateCalendarRange_, roles: A },
     'cal.addFixed': { fn: addFixedHolidays_, roles: A },
     'audit.list': { fn: listAuditLogs_, roles: A },
     'sys.rebuildSummary': { fn: rebuildDailySummary_, roles: A },
@@ -687,7 +695,7 @@ var SCHEMA_ = {
     widths: { Title: 260 },
     cols: [
       ['Date', 'date', 'วันที่'],
-      ['Type', 'str', 'OFFICIAL_HOLIDAY=วันหยุดราชการ, SPECIAL_HOLIDAY=วันหยุดพิเศษ, SPECIAL_WORKDAY=วันทำงานพิเศษ'],
+      ['Type', 'str', 'OFFICIAL_HOLIDAY=วันหยุดราชการ, SPECIAL_HOLIDAY=วันหยุดพิเศษ, SPECIAL_WORKDAY=วันทำงานพิเศษ, OFFSITE_ACTIVITY=กิจกรรมนอกโรงเรียน (ลงเวลาได้ทุกที่; แถวแยก ซ้อนกับวันหยุดได้)'],
       ['Title', 'str', 'ชื่อวันหยุด/รายละเอียด'],
       ['CreatedBy', 'str', 'ผู้บันทึก'],
       ['CreatedAt', 'datetime', 'วันเวลาที่บันทึก']
@@ -1321,13 +1329,19 @@ function parseSettings_(raw) {
   };
 }
 
-/** ปฏิทินวันหยุด/วันทำงานพิเศษ: { 'yyyy-MM-dd': {type, title} } */
+/**
+ * ปฏิทินวันหยุด/วันทำงานพิเศษ: { 'yyyy-MM-dd': {type, title, offsite} }
+ * offsite = ชื่อกิจกรรมนอกโรงเรียนของวันนั้น (เป็นแถวแยก ซ้อนกับวันหยุด/วันทำงานได้ — วันที่มีแต่กิจกรรมจะไม่มี type)
+ */
 function getCalendarMap_() {
   if (MEMO_.calendar) return MEMO_.calendar;
   MEMO_.calendar = cachedRead_('WorkCalendar', function () {
     var map = {};
     readAll_('WorkCalendar').forEach(function (r) {
-      if (isValidYmd_(r.Date)) map[r.Date] = { type: r.Type, title: r.Title };
+      if (!isValidYmd_(r.Date)) return;
+      var e = map[r.Date] || (map[r.Date] = {});
+      if (r.Type === CAL_OFFSITE) e.offsite = String(r.Title || '') || CALENDAR_TYPES[CAL_OFFSITE];
+      else { e.type = r.Type; e.title = r.Title; }
     });
     return map;
   }, 600);
@@ -1339,7 +1353,8 @@ function getDayInfo_(ymd, settings, calMap) {
   settings = settings || getSettings_();
   calMap = calMap || getCalendarMap_();
   var dow = dayOfWeek_(ymd);
-  var entry = calMap[ymd];
+  var cal = calMap[ymd] || {};
+  var entry = cal.type ? { type: cal.type, title: cal.title } : null; // วันหยุด/วันทำงานพิเศษ (ไม่รวมกิจกรรมนอกโรงเรียน)
   var isWorkday = settings.workDays.indexOf(dow) >= 0;
   var holidayName = '';
   if (entry) {
@@ -1348,7 +1363,8 @@ function getDayInfo_(ymd, settings, calMap) {
   } else if (!isWorkday) {
     holidayName = 'วันหยุดประจำสัปดาห์';
   }
-  return { date: ymd, dow: dow, dayName: THAI_DAYS[dow], isWorkday: isWorkday, holidayName: holidayName, calendar: entry || null };
+  // offsite = ชื่อกิจกรรมนอกโรงเรียน (วันนั้นลงเวลาได้ทุกที่) · ไม่เปลี่ยนว่าเป็นวันทำงานหรือวันหยุด
+  return { date: ymd, dow: dow, dayName: THAI_DAYS[dow], isWorkday: isWorkday, holidayName: holidayName, calendar: entry, offsite: cal.offsite || '' };
 }
 
 /* ========================================================================== */
@@ -2964,9 +2980,27 @@ function formatDistance_(m) {
   return m >= 1000 ? round_(m / 1000, 2) + ' กม.' : Math.round(m) + ' ม.';
 }
 
+/**
+ * วันกิจกรรมนอกโรงเรียน: ลงเวลาได้ทุกที่ — บันทึกพิกัดและระยะห่างจากโรงเรียนไว้เป็นหลักฐาน แต่ไม่ตรวจรัศมี/ความแม่นยำ
+ * (ยังไม่ได้ตั้งพิกัดโรงเรียนก็ลงเวลาได้ ระยะทางเป็นค่าว่าง)
+ */
+function offsiteLocation_(loc, s, title) {
+  var r = s.geofenceConfigured ? evaluateLocation_(loc, s) : {
+    distanceM: null, accuracyM: Math.round(loc.accuracy), radiusM: s.radiusM, maxAccuracyM: s.maxAccuracyM,
+    inZone: null, accuracyOk: true, maps: mapLinks_(loc.lat, loc.lng), schoolMaps: null
+  };
+  r.ok = true;
+  r.offsite = title;
+  r.message = 'วันนี้มีกิจกรรมนอกโรงเรียน (' + title + ') ลงเวลาได้ทุกที่' +
+    (r.distanceM !== null ? ' · ตำแหน่งของท่านห่างจากโรงเรียน ' + formatDistance_(r.distanceM) : '') + ' — ระบบบันทึกตำแหน่งไว้เป็นหลักฐาน';
+  return r;
+}
+
 /** ตรวจสอบตำแหน่งโดยไม่บันทึก (ผู้ใช้กดปุ่ม "ตรวจสอบตำแหน่ง" เอง) */
 function previewLocation_(ctx, p) {
-  return evaluateLocation_(parseLocationInput_(p), ctx.settings);
+  var loc = parseLocationInput_(p);
+  var offsite = getDayInfo_(todayStr_(), ctx.settings).offsite;
+  return offsite ? offsiteLocation_(loc, ctx.settings, offsite) : evaluateLocation_(loc, ctx.settings);
 }
 
 /** สถานะของรายการเข้า/ออกตามเวลาที่ตั้งค่า */
@@ -3018,10 +3052,12 @@ function recordAttendance_(ctx, type, p) {
   var emp = ctx.user;
   // ลงเวลาเข้าต้องตรวจ GPS เสมอ; ลงเวลาออกตรวจเฉพาะเมื่อเปิดการตั้งค่า CHECKOUT_REQUIRES_GPS
   var needGps = type === 'IN' || s.checkoutRequiresGps;
+  // วันกิจกรรมนอกโรงเรียน (เช่น เข้าค่ายลูกเสือ): ยังต้องส่งตำแหน่งมาเป็นหลักฐาน แต่ไม่ตรวจว่าอยู่ในรัศมีโรงเรียน
+  var offsite = getDayInfo_(todayStr_(), s).offsite;
   var loc = null, ev = null;
   if (needGps) {
     loc = parseLocationInput_(p);
-    ev = evaluateLocation_(loc, s);
+    ev = offsite ? offsiteLocation_(loc, s, offsite) : evaluateLocation_(loc, s);
     if (!ev.ok) {
       writeAudit_(ctx, type === 'IN' ? 'CHECKIN_REJECTED' : 'CHECKOUT_REJECTED', 'Attendance', '',
         { distanceM: ev.distanceM, accuracyM: ev.accuracyM, inZone: ev.inZone, accuracyOk: ev.accuracyOk });
@@ -3029,7 +3065,7 @@ function recordAttendance_(ctx, type, p) {
     }
   } else if (p && p.lat !== undefined && p.lat !== null && p.lat !== '') {
     // ไม่บังคับตรวจ แต่ถ้าเบราว์เซอร์ส่งพิกัดมา (หน้าเว็บรุ่นเก่า) ให้บันทึกระยะไว้เป็นข้อมูลประกอบ
-    try { loc = parseLocationInput_(p); ev = s.geofenceConfigured ? evaluateLocation_(loc, s) : null; } catch (e) { loc = null; ev = null; }
+    try { loc = parseLocationInput_(p); ev = offsite ? offsiteLocation_(loc, s, offsite) : (s.geofenceConfigured ? evaluateLocation_(loc, s) : null); } catch (e) { loc = null; ev = null; }
   }
 
   // เตรียมก่อนเข้าคิว: เปิดไฟล์ อ่านหัวตาราง และปฏิทินไว้ก่อน — ช่วงที่ผู้อื่นต้องรอ (ถือ Lock) จึงสั้นที่สุด
@@ -3039,7 +3075,7 @@ function recordAttendance_(ctx, type, p) {
     var date = todayStr_();
     var time = nowTimeStr_();
     var dayInfo = getDayInfo_(date, s);
-    if (!dayInfo.isWorkday && !s.allowHolidayCheckin) {
+    if (!dayInfo.isWorkday && !s.allowHolidayCheckin && !dayInfo.offsite) { // วันหยุดที่มีกิจกรรมนอกโรงเรียน ลงเวลาได้ (นับเป็นปฏิบัติงานวันหยุด)
       throw appError_('วันนี้เป็นวันหยุด (' + dayInfo.holidayName + ') ระบบไม่เปิดให้ลงเวลา', 'HOLIDAY');
     }
     if (type === 'IN' && timeToMin_(time) < timeToMin_(s.checkinEarliest)) {
@@ -3068,7 +3104,7 @@ function recordAttendance_(ctx, type, p) {
       Type: type, Date: date, Time: time, Timestamp: date + ' ' + time,
       Latitude: loc ? round_(loc.lat, 7) : '', Longitude: loc ? round_(loc.lng, 7) : '', Accuracy: loc ? round_(loc.accuracy, 1) : '',
       DistanceM: ev ? ev.distanceM : '', Status: st.status, Source: loc ? 'GPS' : 'NO_GPS', IsActive: true,
-      SupersededBy: '', RefID: '', Note: needGps ? '' : 'ลงเวลาออกโดยไม่บังคับตรวจตำแหน่ง'
+      SupersededBy: '', RefID: '', Note: dayInfo.offsite ? 'กิจกรรมนอกโรงเรียน: ' + dayInfo.offsite : (needGps ? '' : 'ลงเวลาออกโดยไม่บังคับตรวจตำแหน่ง')
     };
     appendRecord_('AttendanceLogs', log);
     var patch = { DayType: dayInfo.isWorkday ? 'WORKDAY' : 'HOLIDAY' };
@@ -3100,6 +3136,7 @@ function recordAttendance_(ctx, type, p) {
     radiusM: s.radiusM,
     inZone: ev ? ev.inZone : null,
     maps: ev ? ev.maps : null,
+    offsite: result.dayInfo.offsite, // ชื่อกิจกรรมนอกโรงเรียน (ลงเวลาได้ทุกที่)
     message: (type === 'IN' ? 'ลงเวลาเข้างานสำเร็จ' : 'ลงเวลาออกงานสำเร็จ') + ' เวลา ' + log.Time.substr(0, 5) + ' น.'
   };
 }
@@ -3138,6 +3175,7 @@ function getMyDashboard_(ctx) {
       dateLabel: thaiDate_(today, 'long'),
       isWorkday: dayInfo.isWorkday,
       holidayName: dayInfo.holidayName,
+      offsite: dayInfo.offsite, // กิจกรรมนอกโรงเรียน: วันนี้ลงเวลาได้ทุกที่
       row: todayRow
     },
     settings: clientSettings_(s),
@@ -4236,6 +4274,7 @@ function getAdminOverview_(ctx) {
     school: APP.SCHOOL_FULL,
     isWorkday: info.isWorkday,
     holidayName: info.holidayName,
+    offsite: info.offsite,
     serverNow: nowMs_(),
     workEnd: s.workEnd,
     counts: c,
@@ -4937,7 +4976,7 @@ function thaiHolidaysForYear_(y) {
 function seedThaiHolidays_(years) {
   var props = PropertiesService.getScriptProperties();
   var existing = {};
-  readAll_('WorkCalendar').forEach(function (r) { existing[r.Date] = true; });
+  readAll_('WorkCalendar').forEach(function (r) { if (r.Type !== CAL_OFFSITE) existing[r.Date] = true; });
   var add = [];
   years.forEach(function (y) {
     var key = 'HOLIDAYS_OFFERED_' + y;
@@ -4988,8 +5027,19 @@ function listCalendar_(ctx, p) {
     year: y, entries: entries, groups: calendarGroups_(entries),
     workDays: s.workDays, workDayNames: s.workDays.map(function (d) { return THAI_DAYS[d]; }),
     holidayDataComplete: info.complete, holidayNote: info.note,
-    canEdit: ctx.user.Role === ROLES.ADMIN
+    canEdit: ctx.user.Role === ROLES.ADMIN, // วันหยุด/วันทำงานพิเศษ
+    canEditOffsite: ctx.user.Role === ROLES.ADMIN || ctx.user.Role === ROLES.EXECUTIVE // กิจกรรมนอกโรงเรียน
   };
+}
+
+/** ผู้บริหารเพิ่ม/แก้ไข/ลบได้เฉพาะกิจกรรมนอกโรงเรียน (ตรวจก่อนตรวจข้อมูลอื่น) — วันหยุด/วันทำงานพิเศษเป็นของผู้ดูแลระบบ */
+function assertCalendarTypesAllowed_(ctx, types) {
+  if (ctx.user.Role === ROLES.ADMIN) return;
+  types.forEach(function (t) {
+    if (String(t || '') !== CAL_OFFSITE) {
+      throw appError_('ผู้บริหารเพิ่ม/แก้ไข/ลบได้เฉพาะ “กิจกรรมนอกโรงเรียน” — วันหยุดและวันทำงานพิเศษ ผู้ดูแลระบบเป็นผู้จัดการ', 'FORBIDDEN');
+    }
+  });
 }
 
 /**
@@ -5009,11 +5059,14 @@ function calendarInput_(p, prefix, existing) {
   return { start: start, end: end, type: type, title: title };
 }
 
-/** เพิ่ม/ปรับช่วงวันที่ (เรียกภายใต้ withLock_) — ช่วงหลายวันไม่ทับวันหยุดราชการเดิมในช่วงนั้น */
+/**
+ * เพิ่ม/ปรับช่วงวันที่ (เรียกภายใต้ withLock_) — ช่วงหลายวันไม่ทับวันหยุดราชการเดิมในช่วงนั้น
+ * กิจกรรมนอกโรงเรียนเป็นแถวแยก (ซ้อน) → เทียบ/แทนที่เฉพาะแถวกิจกรรมด้วยกัน ไม่แตะวันหยุด/วันทำงานของวันนั้น
+ */
 function calendarAddCore_(v, ctx) {
   var rows = readAll_('WorkCalendar');
-  var byDate = {};
-  rows.forEach(function (r) { byDate[r.Date] = r; });
+  var byDate = {}, offsite = v.type === CAL_OFFSITE;
+  rows.forEach(function (r) { if ((r.Type === CAL_OFFSITE) === offsite) byDate[r.Date] = r; });
   var added = [], updated = 0, kept = 0;
   dateList_(v.start, v.end).forEach(function (d) {
     if (byDate[d] && v.start !== v.end && byDate[d].Type === 'OFFICIAL_HOLIDAY' && v.type !== 'SPECIAL_WORKDAY') { kept++; return; }
@@ -5040,17 +5093,21 @@ function calendarRemoveCore_(old) {
 function calendarRangeText_(v) { return v.start + (v.end !== v.start ? '..' + v.end : ''); }
 
 function addCalendarEntries_(ctx, p) {
+  assertCalendarTypesAllowed_(ctx, [p.type]);
   var v = calendarInput_(p, '');
   var res = withLock_(function () { return calendarAddCore_(v, ctx); });
   writeAudit_(ctx, 'CALENDAR_ADD', 'WorkCalendar', calendarRangeText_(v), { type: v.type, title: v.title, added: res.added, updated: res.updated, kept: res.kept });
   return {
     added: res.added, updated: res.updated, kept: res.kept,
-    message: 'บันทึกปฏิทินแล้ว (เพิ่ม ' + res.added + ' วัน, ปรับปรุง ' + res.updated + ' วัน' + (res.kept ? ', คงวันหยุดราชการเดิม ' + res.kept + ' วัน' : '') + ')'
+    message: v.type === CAL_OFFSITE
+      ? 'บันทึกกิจกรรมนอกโรงเรียน “' + v.title + '” แล้ว (' + (res.added + res.updated) + ' วัน) — วันดังกล่าวครูลงเวลาได้ทุกที่'
+      : 'บันทึกปฏิทินแล้ว (เพิ่ม ' + res.added + ' วัน, ปรับปรุง ' + res.updated + ' วัน' + (res.kept ? ', คงวันหยุดราชการเดิม ' + res.kept + ' วัน' : '') + ')'
   };
 }
 
 /** ลบทั้งช่วง (เช่น ปิดภาคเรียน 46 วัน) ในครั้งเดียว */
 function removeCalendarRange_(ctx, p) {
+  assertCalendarTypesAllowed_(ctx, [p.type]);
   var old = calendarInput_(p, '', true);
   var n = withLock_(function () { return calendarRemoveCore_(old); });
   if (!n) throw appError_('ไม่พบรายการ อาจถูกลบไปแล้ว', 'NOT_FOUND');
@@ -5060,6 +5117,7 @@ function removeCalendarRange_(ctx, p) {
 
 /** แก้ไขทั้งช่วง: ลบช่วงเดิมแล้วบันทึกช่วงใหม่ในคิวเดียวกัน (วันที่/ชื่อ/ประเภทเปลี่ยนได้) */
 function updateCalendarRange_(ctx, p) {
+  assertCalendarTypesAllowed_(ctx, [p.oldType, p.type]);
   var old = calendarInput_(p, 'old', true), v = calendarInput_(p, '');
   var res = withLock_(function () {
     var removed = calendarRemoveCore_(old);
@@ -5077,16 +5135,18 @@ function updateCalendarRange_(ctx, p) {
 
 /** รวมวันที่ติดกันที่ชื่อ/ประเภทเดียวกันเป็นช่วงเดียว (วันหยุดอื่นที่คั่นอยู่ในช่วง เช่น วันจักรีกลางปิดภาคเรียน ไม่ทำให้ขาดตอน) */
 function calendarGroups_(entries) {
-  var has = {};
-  entries.forEach(function (e) { has[e.date] = true; });
-  function bridged(a, b) {
-    for (var d = addDays_(a, 1); d < b; d = addDays_(d, 1)) if (!has[d]) return false;
+  var has = { main: {}, offsite: {} }; // กิจกรรมนอกโรงเรียนเป็นชั้นแยก: ไม่เชื่อมช่วงวันหยุด และวันหยุดไม่เชื่อมช่วงกิจกรรม
+  var layer = function (type) { return type === CAL_OFFSITE ? 'offsite' : 'main'; };
+  entries.forEach(function (e) { has[layer(e.type)][e.date] = true; });
+  function bridged(a, b, type) {
+    var h = has[layer(type)];
+    for (var d = addDays_(a, 1); d < b; d = addDays_(d, 1)) if (!h[d]) return false;
     return true;
   }
   var open = {}, groups = [];
   entries.forEach(function (e) { // เรียงตามวันที่แล้ว
     var key = e.type + '|' + e.title, g = open[key];
-    if (g && bridged(g.end, e.date)) { g.end = e.date; g.days++; return; }
+    if (g && bridged(g.end, e.date, e.type)) { g.end = e.date; g.days++; return; }
     g = { start: e.date, end: e.date, type: e.type, typeLabel: e.typeLabel, title: e.title, days: 1, weekend: e.weekend };
     open[key] = g; groups.push(g);
   });
@@ -5100,8 +5160,10 @@ function calendarGroups_(entries) {
 function removeCalendarEntry_(ctx, p) {
   var date = String(p.date || '');
   if (!isValidYmd_(date)) throw appError_('วันที่ไม่ถูกต้อง', 'VALIDATION');
+  var type = String(p.type || '');
   var removed = withLock_(function () {
-    var r = findOne_('WorkCalendar', 'Date', date);
+    var rows = readAll_('WorkCalendar').filter(function (x) { return x.Date === date; });
+    var r = rows.filter(function (x) { return type ? x.Type === type : x.Type !== CAL_OFFSITE; })[0] || (type ? null : rows[0]);
     if (!r) throw appError_('ไม่พบรายการ', 'NOT_FOUND');
     deleteRowNumber_('WorkCalendar', r._row);
     return r;
@@ -5117,7 +5179,7 @@ function addFixedHolidays_(ctx, p) {
   var info = thaiHolidaysForYear_(y);
   var res = withLock_(function () {
     var existing = {};
-    readAll_('WorkCalendar').forEach(function (r) { existing[r.Date] = true; });
+    readAll_('WorkCalendar').forEach(function (r) { if (r.Type !== CAL_OFFSITE) existing[r.Date] = true; });
     var add = [];
     info.days.forEach(function (h) {
       if (!existing[h.date]) add.push({ Date: h.date, Type: 'OFFICIAL_HOLIDAY', Title: h.title, CreatedBy: ctx.user.FullName, CreatedAt: nowStamp_() });
@@ -5360,6 +5422,7 @@ function buildDay_(date, info, sum, leave, ended) {
   if (d.earlyLeave) notes.push('ออกก่อนเวลา');
   if (d.corrected) notes.push('แก้ไขเวลาตามคำร้อง');
   if (!info.isWorkday && info.holidayName) notes.push(info.holidayName);
+  if (info.offsite && (d.checkIn || d.checkOut)) notes.push(info.offsite); // ลงเวลานอกโรงเรียนได้ (เช่น เข้าค่ายลูกเสือ)
   d.note = notes.join(', ');
   return d;
 }
@@ -5433,6 +5496,14 @@ function reportHeader_(ctx, type, title, periodLabel, orientation) {
 }
 
 /** รายงานรายวัน */
+/** หมายเหตุใต้หัวรายงานรายวัน: วันหยุด และ/หรือ กิจกรรมนอกโรงเรียน (ระยะทางคือระยะห่างจากโรงเรียน ไม่ใช่การลงเวลาผิดที่) */
+function dailyTableNote_(info) {
+  var n = [];
+  if (info && !info.isWorkday) n.push('วันนี้เป็น' + info.holidayName);
+  if (info && info.offsite) n.push('มีกิจกรรมนอกโรงเรียน (' + info.offsite + ') ลงเวลาได้ทุกที่ · ระยะเข้า/ออกคือระยะห่างจากโรงเรียน');
+  return n.length ? 'หมายเหตุ: ' + n.join(' · ') : '';
+}
+
 function reportDaily_(ctx, p) {
   var date = validateDateParam_(p.date || todayStr_());
   if (date > todayStr_()) throw appError_('ไม่สามารถดูรายงานของวันที่ในอนาคตได้', 'VALIDATION');
@@ -5466,7 +5537,7 @@ function reportDaily_(ctx, p) {
       leaveType: d.leave ? d.leave.type : '', leaveLabel: d.leave ? d.leave.typeLabel + (d.leave.period !== 'FULL' ? ' (' + d.leave.periodLabel + ')' : '') : ''
     });
   });
-  rep.dayInfo = { isWorkday: info ? info.isWorkday : true, holidayName: info ? info.holidayName : '' };
+  rep.dayInfo = { isWorkday: info ? info.isWorkday : true, holidayName: info ? info.holidayName : '', offsite: info ? info.offsite : '' };
   rep.signBook = signBookHead_(date, res.settings);
   try { // ไม่ให้รายงานรายวันใช้ไม่ได้ถ้ายังไม่ได้อัปเกรดฐานข้อมูล (ยังไม่มีชีต SignOffs)
     var so = signOffsBetween_(date, date)[date] || {};
@@ -5474,7 +5545,7 @@ function reportDaily_(ctx, p) {
   } catch (e) { rep.signOffs = null; }
   rep.tables.push({
     key: 'main',
-    title: info && !info.isWorkday ? 'หมายเหตุ: วันนี้เป็น' + info.holidayName : '',
+    title: dailyTableNote_(info),
     columns: [
       { key: 'no', label: 'ที่', align: 'center', width: 40 },
       { key: 'staffCode', label: 'รหัส', align: 'center', width: 80 },
@@ -6203,7 +6274,7 @@ function signOffMonth_(ctx, p) {
       var o = offs[date] || {};
       days.push({
         date: date, label: thaiDate_(date, 'short'), dayName: info.dayName, isWorkday: info.isWorkday, holidayName: info.holidayName,
-        counts: c, certifier: signOffView_(o.CERTIFIER, ctx), checker: signOffView_(o.CHECKER, ctx),
+        offsite: info.offsite, counts: c, certifier: signOffView_(o.CERTIFIER, ctx), checker: signOffView_(o.CHECKER, ctx),
         signable: date < today || afterWork
       });
     });
@@ -6360,7 +6431,7 @@ function reportSignBookMonth_(ctx, p) {
       rows.push(signBookRow_(x.emp, d));
     });
     if (!rows.length || (!info.isWorkday && !came)) return;
-    pages.push({ date: date, signBook: signBookHead_(date, s), dayInfo: { isWorkday: info.isWorkday, holidayName: info.holidayName }, rows: rows });
+    pages.push({ date: date, signBook: signBookHead_(date, s), dayInfo: { isWorkday: info.isWorkday, holidayName: info.holidayName, offsite: info.offsite }, rows: rows });
   });
   var sign = signOffPrintData_(from, to);
   writeAudit_(ctx, 'SIGNBOOK_PRINT', 'Report', ym.y + '-' + pad2_(ym.m), { pages: pages.length, signedDays: Object.keys(sign.days).length });
